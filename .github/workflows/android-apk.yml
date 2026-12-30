@@ -1,4 +1,5 @@
 name: Build Android APK
+run-name: Fresh Android APK Build
 
 on:
   workflow_dispatch:
