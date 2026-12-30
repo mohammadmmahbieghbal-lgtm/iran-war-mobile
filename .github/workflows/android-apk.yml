@@ -1,5 +1,5 @@
 name: Build Android APK
-run-name: IRAN WAR APK - fresh retry
+run-name: IRAN WAR APK - retry on standard runner
 
 on:
   workflow_dispatch:
@@ -17,11 +17,11 @@ permissions:
 
 concurrency:
   group: iran-war-android-apk
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   android:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     container:
       image: barichello/godot-ci:4.3.0
