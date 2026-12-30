@@ -1,5 +1,5 @@
 name: Build Android APK
-run-name: Fresh Android APK Build
+run-name: IRAN WAR APK - clean build
 
 on:
   workflow_dispatch:
@@ -12,42 +12,66 @@ on:
       - 'export_presets.cfg'
       - '.github/workflows/android-apk.yml'
 
+permissions:
+  contents: read
+
+concurrency:
+  group: iran-war-android-apk
+  cancel-in-progress: true
+
 jobs:
   android:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     container:
       image: barichello/godot-ci:4.3.0
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Extract Godot project
+      - name: Check archive and extract project
         shell: bash
         run: |
           set -euo pipefail
+          test -s IRAN_WAR_Mobile_Prototype_0.3.zip
           mkdir -p source build
+          unzip -t IRAN_WAR_Mobile_Prototype_0.3.zip
           unzip -q IRAN_WAR_Mobile_Prototype_0.3.zip -d source
-          PROJECT_DIR="$(find source -type f -name project.godot -print -quit | xargs -r dirname)"
-          if [ -z "$PROJECT_DIR" ] || [ ! -f "$PROJECT_DIR/project.godot" ]; then
-            echo "ERROR: project.godot was not found inside the prototype ZIP."
-            echo "Archive contents:"
-            find source -maxdepth 4 -type f | head -100
-            exit 1
-          fi
+          PROJECT_FILE="$(find source -type f -name project.godot -print -quit)"
+          test -n "$PROJECT_FILE"
+          PROJECT_DIR="$(dirname "$PROJECT_FILE")"
           cp export_presets.cfg "$PROJECT_DIR/export_presets.cfg"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           godot --version
+          echo "Godot project found at $PROJECT_DIR"
+
+      - name: Verify Android export environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v godot
+          test -d /root/.config/godot || true
+          find / -type f -name 'android_debug.apk' -o -name 'godot-4.3*android*' 2>/dev/null | head -20 || true
+          echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-unset}"
+
+      - name: Import project
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --path "$PROJECT_DIR" --editor --quit
 
       - name: Export Android APK
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p build
-          godot --headless --path "$PROJECT_DIR" --editor --quit
           godot --headless --path "$PROJECT_DIR" --export-debug "Android" "$GITHUB_WORKSPACE/build/IRAN_WAR.apk"
 
       - name: Verify APK
+        shell: bash
         run: |
+          set -euo pipefail
           test -s build/IRAN_WAR.apk
           file build/IRAN_WAR.apk
 
