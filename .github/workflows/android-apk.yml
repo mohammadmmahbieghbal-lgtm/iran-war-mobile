@@ -4,65 +4,30 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - "iran_war_mobile_0.2.zip.b64"
-      - ".github/workflows/android-apk.yml"
-
-permissions:
-  contents: read
+      - '**.gd'
+      - '**.tscn'
+      - 'project.godot'
+      - 'export_presets.cfg'
+      - '.github/workflows/android-apk.yml'
 
 jobs:
-  build:
+  android:
     runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.3.0
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Set up Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK packages
+      - name: Verify project
         run: |
-          yes | sdkmanager --licenses >/dev/null
-          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;23.2.8568313"
-
-      - name: Install Godot 4.3 and export templates
-        run: |
-          curl -L --fail -o godot.zip https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
-          unzip -q godot.zip
-          sudo install -m 0755 Godot_v4.3-stable_linux.x86_64 /usr/local/bin/godot
-          curl -L --fail -o templates.tpz https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz
-          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
-          mkdir -p /tmp/godot-templates
-          unzip -q templates.tpz -d /tmp/godot-templates
-          cp -a /tmp/godot-templates/templates/. "$HOME/.local/share/godot/export_templates/4.3.stable/"
-
-      - name: Restore project source
-        run: |
-          base64 -d iran_war_mobile_0.2.zip.b64 > project.zip
-          unzip -q project.zip
-          test -f iran_war_mobile/project.godot
-          mkdir -p "$HOME/.android"
-          keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-
-      - name: Import and export APK
-        env:
-          ANDROID_HOME: ${{ env.ANDROID_HOME }}
-          ANDROID_SDK_ROOT: ${{ env.ANDROID_HOME }}
-        run: |
-          godot --headless --editor --path iran_war_mobile --quit
-          mkdir -p iran_war_mobile/build
-          godot --headless --path iran_war_mobile --export-debug "Android" iran_war_mobile/build/iran-war-mobile.apk
-
+          godot --version
+          mkdir -p build
+      - name: Export Android APK
+        run: godot --headless --path . --export-debug "Android" build/IRAN_WAR.apk
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: IRAN-WAR-Android-APK
-          path: iran_war_mobile/build/iran-war-mobile.apk
+          path: build/IRAN_WAR.apk
           if-no-files-found: error
           retention-days: 14
