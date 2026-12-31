@@ -8,9 +8,8 @@ namespace IranWar
         {
             Application.targetFrameRate = 60;
             QualitySettings.vSyncCount = 0;
-            new GameObject("Mission_Manager").AddComponent<MissionManager>();
             BuildIsland();
-            BuildPracticeRange();
+            BuildPlayerBase();
             BuildDrone();
             BuildLighting();
         }
@@ -18,38 +17,46 @@ namespace IranWar
         private void BuildIsland()
         {
             var ground = GameObject.CreatePrimitive(PrimitiveType.Plane);
-            ground.name = "Battle_Island";
-            ground.transform.localScale = new Vector3(18f, 1f, 18f);
+            ground.name = "Open_War_Island";
+            ground.transform.localScale = new Vector3(24f, 1f, 24f);
             ground.GetComponent<Renderer>().material = MakeMaterial(new Color(0.24f, 0.31f, 0.22f));
 
-            for (int i = 0; i < 14; i++)
+            for (int i = 0; i < 22; i++)
             {
-                var building = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                building.name = "Base_Building_" + i;
-                building.transform.position = new Vector3(Random.Range(-65, 65), Random.Range(2, 5), Random.Range(-65, 65));
-                building.transform.localScale = new Vector3(Random.Range(5, 10), Random.Range(4, 10), Random.Range(5, 10));
-                building.GetComponent<Renderer>().material = MakeMaterial(new Color(0.38f, 0.39f, 0.35f));
+                var terrain = GameObject.CreatePrimitive(i % 3 == 0 ? PrimitiveType.Cylinder : PrimitiveType.Cube);
+                terrain.name = "Island_Structure_" + i;
+                terrain.transform.position = new Vector3(Random.Range(-95, 95), Random.Range(2, 7), Random.Range(-95, 95));
+                terrain.transform.localScale = new Vector3(Random.Range(5, 13), Random.Range(4, 12), Random.Range(5, 13));
+                terrain.GetComponent<Renderer>().material = MakeMaterial(new Color(0.34f, 0.36f, 0.32f));
             }
         }
 
-        private void BuildPracticeRange()
+        private void BuildPlayerBase()
         {
-            for (int i = 0; i < 5; i++)
-            {
-                var target = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                target.name = "Practice_Target_" + (i + 1);
-                target.transform.position = new Vector3(-24f + i * 12f, 2f, 42f);
-                target.transform.localScale = new Vector3(2f, 2f, 2f);
-                target.GetComponent<Renderer>().material = MakeMaterial(new Color(0.72f, 0.32f, 0.16f));
-                target.AddComponent<PracticeTarget>();
-                if (MissionManager.Instance != null) MissionManager.Instance.RegisterTarget();
-            }
+            var baseRoot = new GameObject("Player_Base");
+            CreateBlock(baseRoot.transform, "Base_Core", new Vector3(0, 2, -48), new Vector3(16, 4, 14), new Color(0.22f, 0.32f, 0.4f));
+            CreateBlock(baseRoot.transform, "North_Wall", new Vector3(0, 2, -37), new Vector3(22, 4, 1.5f), new Color(0.3f, 0.34f, 0.36f));
+            CreateBlock(baseRoot.transform, "South_Wall", new Vector3(0, 2, -59), new Vector3(22, 4, 1.5f), new Color(0.3f, 0.34f, 0.36f));
+            CreateBlock(baseRoot.transform, "East_Wall", new Vector3(11, 2, -48), new Vector3(1.5f, 4, 22), new Color(0.3f, 0.34f, 0.36f));
+            CreateBlock(baseRoot.transform, "West_Wall", new Vector3(-11, 2, -48), new Vector3(1.5f, 4, 22), new Color(0.3f, 0.34f, 0.36f));
+            CreateBlock(baseRoot.transform, "Drone_Hangar", new Vector3(0, 1.5f, -72), new Vector3(18, 3, 12), new Color(0.38f, 0.4f, 0.38f));
 
-            var baseMarker = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            baseMarker.name = "Drone_Base";
-            baseMarker.transform.position = new Vector3(0f, 1f, -42f);
-            baseMarker.transform.localScale = new Vector3(18f, 2f, 12f);
-            baseMarker.GetComponent<Renderer>().material = MakeMaterial(new Color(0.25f, 0.35f, 0.42f));
+            for (int i = 0; i < 4; i++)
+            {
+                float x = i < 2 ? -10f : 10f;
+                float z = i % 2 == 0 ? -58f : -38f;
+                CreateBlock(baseRoot.transform, "Watch_Tower_" + i, new Vector3(x, 5, z), new Vector3(3, 10, 3), new Color(0.28f, 0.31f, 0.33f));
+            }
+        }
+
+        private void CreateBlock(Transform parent, string objectName, Vector3 position, Vector3 scale, Color color)
+        {
+            var block = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            block.name = objectName;
+            block.transform.SetParent(parent);
+            block.transform.position = position;
+            block.transform.localScale = scale;
+            block.GetComponent<Renderer>().material = MakeMaterial(color);
         }
 
         private void BuildDrone()
@@ -71,9 +78,7 @@ namespace IranWar
                 rotor.transform.localScale = new Vector3(0.55f, 0.04f, 0.55f);
                 rotor.GetComponent<Renderer>().material = MakeMaterial(new Color(0.08f, 0.08f, 0.08f));
             }
-            var controller = drone.AddComponent<DroneController>();
-            var selectionUi = new GameObject("Drone_Selection_UI").AddComponent<DroneSelectionUI>();
-            selectionUi.Initialize(controller);
+
             var cameraObject = new GameObject("DroneCamera");
             cameraObject.transform.SetParent(drone.transform);
             cameraObject.transform.localPosition = new Vector3(0, 3.5f, -8f);
@@ -81,6 +86,10 @@ namespace IranWar
             cameraObject.tag = "MainCamera";
             cameraObject.AddComponent<Camera>();
             cameraObject.AddComponent<AudioListener>();
+
+            var controller = drone.AddComponent<DroneController>();
+            var selectionUi = new GameObject("Drone_Selection_UI").AddComponent<DroneSelectionUI>();
+            selectionUi.Initialize(controller);
         }
 
         private void BuildLighting()
