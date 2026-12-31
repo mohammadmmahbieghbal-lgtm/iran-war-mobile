@@ -1,0 +1,236 @@
+extends Node3D
+
+const SECTORS := [
+	Vector3(-55, 1, 42), Vector3(0, 1, 48), Vector3(55, 1, 42),
+	Vector3(-55, 1, -5), Vector3(55, 1, -5)
+]
+const SECTOR_NAMES := ["SECTOR A", "SECTOR B", "SECTOR C", "SECTOR D", "SECTOR E"]
+
+var vehicle: Node3D
+var camera: Camera3D
+var driving := false
+var operating := false
+var speed := 0.0
+var throttle := 0.0
+var steering := 0.0
+var selected_sector := 0
+var ui: CanvasLayer
+var status_label: Label
+
+func _ready() -> void:
+	_build_world()
+	_build_vehicle()
+	_build_camera()
+	_build_ui()
+	_set_status("LAUNCHER SYSTEM")
+
+func _process(delta: float) -> void:
+	if driving:
+		speed = move_toward(speed, throttle * 11.0, 7.0 * delta)
+		vehicle.rotate_y(-steering * 1.15 * delta * clamp(abs(speed) / 3.0, 0.0, 1.0))
+		vehicle.global_position += -vehicle.global_basis.z * speed * delta
+	else:
+		speed = move_toward(speed, 0.0, 12.0 * delta)
+	if is_instance_valid(camera):
+		var offset := Vector3(0, 5.2, 7.5) if operating else Vector3(0, 7.2, 12.5)
+		var desired := vehicle.global_transform * offset
+		camera.global_position = camera.global_position.lerp(desired, delta * 4.5)
+		camera.look_at(vehicle.global_position + -vehicle.global_basis.z * (5.0 if operating else 3.0))
+	if driving:
+		_set_status("DRIVER  |  %d KM/H" % roundi(abs(speed) * 3.6))
+
+func _build_world() -> void:
+	var ground := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(180, 180)
+	ground.mesh = plane
+	ground.material_override = _mat(Color(0.25, 0.29, 0.24))
+	add_child(ground)
+	var floor_body := StaticBody3D.new()
+	var floor_shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(180, 1, 180)
+	floor_shape.shape = box
+	floor_shape.position.y = -0.55
+	floor_body.add_child(floor_shape)
+	add_child(floor_body)
+	for i in range(8):
+		var p := Vector3(float(i % 4) * 38.0 - 57.0, 4.0, float(i / 4) * 72.0 - 36.0)
+		_add_box("Building_%d" % i, p, Vector3(12, 8, 14), Color(0.31, 0.34, 0.32))
+		_add_box("Roof_%d" % i, p + Vector3(0, 4.15, 0), Vector3(12.5, 0.3, 14.5), Color(0.2, 0.23, 0.22))
+	for side in [-1.0, 1.0]:
+		_add_box("Boundary_Z", Vector3(0, 5, side * 90), Vector3(180, 10, 2), Color(0.24, 0.28, 0.27))
+		_add_box("Boundary_X", Vector3(side * 90, 5, 0), Vector3(2, 10, 180), Color(0.24, 0.28, 0.27))
+	_add_box("Spawn_Pad", Vector3(0, 0.05,  -62), Vector3(24, 0.15, 18), Color(0.18, 0.25, 0.26))
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-38, -28, 0)
+	sun.light_energy = 1.25
+	sun.shadow_enabled = true
+	add_child(sun)
+	var world := WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.48, 0.54, 0.56)
+	env.ambient_light_energy = 0.7
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	world.environment = env
+	add_child(world)
+
+func _build_vehicle() -> void:
+	vehicle = Node3D.new()
+	vehicle.position = Vector3(0, 0.8, -62)
+	add_child(vehicle)
+	_add_vehicle_box("Chassis", Vector3(0, 0, 0), Vector3(5, 1.2, 8), Color(0.19, 0.24, 0.2))
+	_add_vehicle_box("Cabin", Vector3(0, 1.25, -2.1), Vector3(3.4, 2.4, 2.2), Color(0.25, 0.3, 0.25))
+	_add_vehicle_box("Rack", Vector3(0, 2.2, 1.8), Vector3(2.8, 1.2, 3.8), Color(0.16, 0.2, 0.17))
+	for i in range(4):
+		var wheel := MeshInstance3D.new()
+		var cylinder := CylinderMesh.new()
+		cylinder.top_radius = 0.65
+		cylinder.bottom_radius = 0.65
+		cylinder.height = 0.5
+		wheel.mesh = cylinder
+		wheel.material_override = _mat(Color(0.07, 0.08, 0.075))
+		wheel.position = Vector3(-2.55 if i % 2 == 0 else 2.55, -0.25, -2.5 if i < 2 else 2.5)
+		wheel.rotation_degrees.z = 90
+		vehicle.add_child(wheel)
+	for i in range(4):
+		var tube := MeshInstance3D.new()
+		var cylinder := CylinderMesh.new()
+		cylinder.top_radius = 0.24
+		cylinder.bottom_radius = 0.24
+		cylinder.height = 3.2
+		tube.mesh = cylinder
+		tube.material_override = _mat(Color(0.12, 0.15, 0.13))
+		tube.position = Vector3(-0.72 if i % 2 == 0 else 0.72, 3.0, 1.2 + float(i / 2) * 1.2)
+		tube.rotation_degrees.x = 90
+		vehicle.add_child(tube)
+
+func _build_camera() -> void:
+	camera = Camera3D.new()
+	camera.fov = 62
+	camera.position = Vector3(0, 7.2, -49.5)
+	add_child(camera)
+	camera.look_at(vehicle.global_position)
+
+func _build_ui() -> void:
+	ui = CanvasLayer.new()
+	add_child(ui)
+	var panel := PanelContainer.new()
+	panel.position = Vector2(950, 18)
+	panel.size = Vector2(310, 660)
+	ui.add_child(panel)
+	var layout := VBoxContainer.new()
+	panel.add_child(layout)
+	status_label = Label.new()
+	status_label.text = "LAUNCHER SYSTEM"
+	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	layout.add_child(status_label)
+	_add_button(layout, "DRIVER SEAT", _enter_driver)
+	_add_button(layout, "OPERATOR SEAT", _enter_operator)
+	_add_button(layout, "EXIT SEAT", _exit_seat)
+	for i in range(SECTOR_NAMES.size()):
+		var index := i
+		_add_button(layout, SECTOR_NAMES[i], func(): _select_sector(index))
+	_add_button(layout, "LAUNCH", _launch)
+	var controls := HBoxContainer.new()
+	controls.position = Vector2(18, 610)
+	ui.add_child(controls)
+	_add_button(controls, "REV", func(): _set_drive(-1, 0))
+	_add_button(controls, "FWD", func(): _set_drive(1, 0))
+	_add_button(controls, "LEFT", func(): _set_drive(0, -1))
+	_add_button(controls, "RIGHT", func(): _set_drive(0, 1))
+	_add_button(controls, "STOP", func(): _set_drive(0, 0))
+
+func _add_button(parent: Control, caption: String, action: Callable) -> void:
+	var button := Button.new()
+	button.text = caption
+	button.custom_minimum_size = Vector2(110, 54)
+	button.pressed.connect(action)
+	parent.add_child(button)
+
+func _set_status(value: String) -> void:
+	if is_instance_valid(status_label):
+		status_label.text = value
+
+func _enter_driver() -> void:
+	driving = true
+	operating = false
+	_set_status("DRIVER STATION")
+
+func _enter_operator() -> void:
+	driving = false
+	operating = true
+	throttle = 0
+	steering = 0
+	_set_status("FIRE CONTROL")
+
+func _exit_seat() -> void:
+	driving = false
+	operating = false
+	throttle = 0
+	steering = 0
+	_set_status("LAUNCHER SYSTEM")
+
+func _set_drive(t: float, s: float) -> void:
+	if driving:
+		throttle = t
+		steering = s
+
+func _select_sector(index: int) -> void:
+	selected_sector = clampi(index, 0, SECTORS.size() - 1)
+	_set_status("TARGET: " + SECTOR_NAMES[selected_sector])
+
+func _launch() -> void:
+	if not operating:
+		_set_status("ENTER OPERATOR SEAT")
+		return
+	var missile := MeshInstance3D.new()
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.32
+	mesh.height = 0.64
+	missile.mesh = mesh
+	missile.material_override = _mat(Color(0.25, 0.28, 0.24))
+	missile.global_position = vehicle.global_position + -vehicle.global_basis.z * 3 + Vector3.UP * 3
+	add_child(missile)
+	var tween := create_tween()
+	tween.tween_property(missile, "global_position", SECTORS[selected_sector], 2.2)
+	tween.tween_callback(func(): _impact(SECTORS[selected_sector]))
+	tween.tween_callback(missile.queue_free)
+	_set_status("LAUNCHING " + SECTOR_NAMES[selected_sector])
+
+func _impact(at: Vector3) -> void:
+	var flash := OmniLight3D.new()
+	flash.light_color = Color(1.0, 0.48, 0.16)
+	flash.light_energy = 3.0
+	flash.omni_range = 9.0
+	flash.position = at
+	add_child(flash)
+	var tween := create_tween()
+	tween.tween_property(flash, "light_energy", 0.0, 0.45)
+	tween.tween_callback(flash.queue_free)
+
+func _add_box(object_name: String, at: Vector3, size: Vector3, color: Color) -> void:
+	var mesh_instance := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	mesh_instance.mesh = mesh
+	mesh_instance.material_override = _mat(color)
+	mesh_instance.position = at
+	add_child(mesh_instance)
+
+func _add_vehicle_box(object_name: String, at: Vector3, size: Vector3, color: Color) -> void:
+	var mesh_instance := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	mesh_instance.mesh = mesh
+	mesh_instance.material_override = _mat(color)
+	mesh_instance.position = at
+	vehicle.add_child(mesh_instance)
+
+func _mat(color: Color) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.roughness = 0.88
+	return material
