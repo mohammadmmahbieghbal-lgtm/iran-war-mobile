@@ -115,10 +115,14 @@ func _build_procedural_terrain() -> void:
 
 func _terrain_height(x: float, z: float, broad: FastNoiseLite, detail: FastNoiseLite) -> float:
 	var distance := Vector2(x, z).length()
-	var mountain_mask := smoothstep(43.0, 86.0, distance)
+	var mountain_mask := _smooth_range(43.0, 86.0, distance)
 	var ridge := 1.0 - absf(broad.get_noise_2d(x, z))
 	var warped := detail.get_noise_2d(x + broad.get_noise_2d(x + 80.0, z) * 13.0, z + broad.get_noise_2d(x, z + 80.0) * 13.0)
 	return mountain_mask * (2.0 + ridge * 8.0 + warped * 2.0)
+
+func _smooth_range(edge0: float, edge1: float, value: float) -> float:
+	var t := clampf((value - edge0) / (edge1 - edge0), 0.0, 1.0)
+	return t * t * (3.0 - 2.0 * t)
 
 func _terrain_normal(x: float, z: float, broad: FastNoiseLite, detail: FastNoiseLite) -> Vector3:
 	var e := 0.8
