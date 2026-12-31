@@ -66,9 +66,7 @@ func _build_world() -> void:
 		box.size = Vector3(randf_range(2.0, 7.0), randf_range(1.0, 3.0), randf_range(2.0, 7.0))
 		block.mesh = box
 		block.position = Vector3(randf_range(-45,45), box.size.y * 0.5, randf_range(-45,45))
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = [Color("#4c514b"),Color("#5d5b4e"),Color("#77705b")][i % 3]
-		block.material_override = mat
+		block.material_override = _rock_material([Color("#4c514b"),Color("#5d5b4e"),Color("#77705b")][i % 3])
 		add_child(block)
 	_build_hangar()
 
@@ -380,5 +378,47 @@ void fragment() {
 """
 	var material := ShaderMaterial.new()
 	material.shader = shader
+	return material
+
+
+func _rock_material(base_color: Color) -> ShaderMaterial:
+	var shader := Shader.new()
+	shader.code = """
+shader_type spatial;
+render_mode diffuse_burley, specular_schlick_ggx;
+uniform vec4 rock_color : source_color = vec4(0.3, 0.3, 0.3, 1.0);
+float hash21(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+float noise2(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+		mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float rock_height(vec2 p) {
+	float n = noise2(p * 5.0) * 0.55 + noise2(p * 17.0) * 0.3 + noise2(p * 43.0) * 0.15;
+	vec2 cell = fract(p * 2.2) - 0.5;
+	float crack = smoothstep(0.035, 0.0, abs(cell.x + 0.16 * sin(cell.y * 19.0))) *
+		smoothstep(0.035, 0.0, abs(cell.y + 0.12 * sin(cell.x * 17.0)));
+	return n - crack * 0.22;
+}
+void fragment() {
+	vec2 p = UV * 9.0;
+	float h = rock_height(p);
+	float hx = rock_height(p + vec2(0.012, 0.0)) - h;
+	float hy = rock_height(p + vec2(0.0, 0.012)) - h;
+	NORMAL_MAP = normalize(vec3(-hx * 5.5, -hy * 5.5, 1.0));
+	float grit = noise2(p * 31.0);
+	ALBEDO = rock_color.rgb * (0.72 + h * 0.45 + grit * 0.12);
+	ROUGHNESS = 0.96;
+}
+"""
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	material.set_shader_parameter("rock_color", base_color)
 	return material
 
