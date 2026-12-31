@@ -24,6 +24,8 @@ var vehicle_choice: OptionButton
 var payload_choice: OptionButton
 var drive_controls: HBoxContainer
 var operator_panel: PanelContainer
+var tactical_map_panel: PanelContainer
+var tactical_map_status: Label
 
 func _ready() -> void:
 	_build_world()
@@ -517,9 +519,9 @@ void fragment() {
 	ui.add_child(drive_controls)
 	_add_button(drive_controls, "REV", func(): _set_drive(-1, 0))
 	_add_button(drive_controls, "FWD", func(): _set_drive(1, 0))
-	_add_button(controls, "LEFT", func(): _set_drive(0, -1))
-	_add_button(controls, "RIGHT", func(): _set_drive(0, 1))
-	_add_button(controls, "STOP", func(): _set_drive(0, 0))
+	_add_button(drive_controls, "LEFT", func(): _set_drive(0, -1))
+	_add_button(drive_controls, "RIGHT", func(): _set_drive(0, 1))
+	_add_button(drive_controls, "STOP", func(): _set_drive(0, 0))
 	operator_panel = PanelContainer.new()
 	operator_panel.position = Vector2(950, 18)
 	operator_panel.size = Vector2(310, 660)
@@ -540,11 +542,78 @@ void fragment() {
 	for i in range(SECTOR_NAMES.size()):
 		var index := i
 		_add_button(operator_layout, SECTOR_NAMES[i], func(): _select_sector(index))
+	_add_button(operator_layout, "OPEN TACTICAL MAP", _toggle_tactical_map)
 	_add_button(operator_layout, "CONFIRM ACTION", _launch)
 	operator_panel.visible = false
+	_build_tactical_map()
 	drive_controls.visible = false
 	_build_selection_menu()
 
+
+
+func _build_tactical_map() -> void:
+	tactical_map_panel = PanelContainer.new()
+	tactical_map_panel.name = "TacticalMap"
+	tactical_map_panel.position = Vector2(250, 85)
+	tactical_map_panel.size = Vector2(700, 550)
+	tactical_map_panel.add_theme_stylebox_override("panel", _hud_panel_style())
+	ui.add_child(tactical_map_panel)
+	var layout := VBoxContainer.new()
+	layout.add_theme_constant_override("separation", 12)
+	tactical_map_panel.add_child(layout)
+	var heading := Label.new()
+	heading.text = "TACTICAL OVERVIEW  |  SECTOR GRID"
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	heading.add_theme_font_size_override("font_size", 22)
+	layout.add_child(heading)
+	var map_area := GridContainer.new()
+	map_area.columns = 3
+	map_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	map_area.add_theme_constant_override("h_separation", 12)
+	map_area.add_theme_constant_override("v_separation", 12)
+	layout.add_child(map_area)
+	var empty_top := ColorRect.new()
+	empty_top.color = Color(0.12, 0.19, 0.16)
+	map_area.add_child(empty_top)
+	_add_map_sector(map_area, 1)
+	var empty_top_right := ColorRect.new()
+	empty_top_right.color = Color(0.12, 0.19, 0.16)
+	map_area.add_child(empty_top_right)
+	_add_map_sector(map_area, 0)
+	_add_map_sector(map_area, 3)
+	_add_map_sector(map_area, 2)
+	var empty_bottom := ColorRect.new()
+	empty_bottom.color = Color(0.12, 0.19, 0.16)
+	map_area.add_child(empty_bottom)
+	_add_map_sector(map_area, 4)
+	tactical_map_status = Label.new()
+	tactical_map_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tactical_map_status.text = "SELECTED: " + SECTOR_NAMES[selected_sector]
+	layout.add_child(tactical_map_status)
+	_add_button(layout, "CLOSE MAP", _toggle_tactical_map)
+	tactical_map_panel.visible = false
+
+func _add_map_sector(parent: GridContainer, index: int) -> void:
+	var button := Button.new()
+	button.text = SECTOR_NAMES[index] + "\\n" + ("CURRENT TARGET" if index == selected_sector else "SELECT SECTOR")
+	button.custom_minimum_size = Vector2(170, 105)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	button.add_theme_font_size_override("font_size", 16)
+	button.add_theme_stylebox_override("normal", _hud_button_style(Color(0.18, 0.29, 0.23, 1.0)))
+	button.pressed.connect(func(): _select_sector(index))
+	parent.add_child(button)
+
+func _toggle_tactical_map() -> void:
+	if is_instance_valid(tactical_map_panel):
+		tactical_map_panel.visible = not tactical_map_panel.visible
+		if tactical_map_panel.visible:
+			_update_tactical_map()
+			_set_status("TACTICAL MAP")
+
+func _update_tactical_map() -> void:
+	if is_instance_valid(tactical_map_status):
+		tactical_map_status.text = "SELECTED: " + SECTOR_NAMES[selected_sector]
 
 func _build_selection_menu() -> void:
 	selection_menu = PanelContainer.new()
@@ -668,6 +737,8 @@ func _update_seat_ui() -> void:
 		drive_controls.visible = driving
 	if is_instance_valid(operator_panel):
 		operator_panel.visible = operating
+	if is_instance_valid(tactical_map_panel) and not operating:
+		tactical_map_panel.visible = false
 
 func _set_drive(t: float, s: float) -> void:
 	if driving:
@@ -677,6 +748,7 @@ func _set_drive(t: float, s: float) -> void:
 func _select_sector(index: int) -> void:
 	selected_sector = clampi(index, 0, SECTORS.size() - 1)
 	_set_status("TARGET: " + SECTOR_NAMES[selected_sector])
+	_update_tactical_map()
 
 func _launch() -> void:
 	if not operating:
