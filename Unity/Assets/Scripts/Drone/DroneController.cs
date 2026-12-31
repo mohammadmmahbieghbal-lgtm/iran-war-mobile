@@ -11,10 +11,21 @@ namespace IranWar
         private float nextMissileTime;
         private int moveFinger = -1, lookFinger = -1;
         private Vector2 moveInput, lookDelta;
-        private float liftInput, pitch;
+        private float liftInput, pitch, yaw;
         private Camera droneCamera;
 
-        private void Awake() { droneCamera = GetComponentInChildren<Camera>(); }
+        private void Awake()
+        {
+            droneCamera = GetComponentInChildren<Camera>();
+            yaw = transform.eulerAngles.y;
+        }
+
+        public void ApplyProfile(float speed, float rotation, float cooldown)
+        {
+            moveSpeed = speed;
+            turnSpeed = rotation;
+            missileCooldown = cooldown;
+        }
 
         private void Update()
         {
@@ -24,10 +35,11 @@ namespace IranWar
             float lift = liftInput;
             if (Input.GetKey(KeyCode.Space)) lift = 1f;
             if (Input.GetKey(KeyCode.LeftControl)) lift = -1f;
-            transform.Translate(new Vector3(sideways, lift, forward) * moveSpeed * Time.deltaTime, Space.Self);
-            transform.Rotate(Vector3.up, lookDelta.x * lookSensitivity + Input.GetAxis("Mouse X") * turnSpeed * Time.deltaTime);
+
+            yaw += lookDelta.x * lookSensitivity + Input.GetAxis("Mouse X") * turnSpeed * Time.deltaTime;
             pitch = Mathf.Clamp(pitch - lookDelta.y * lookSensitivity, -45f, 45f);
-            transform.localRotation = Quaternion.Euler(pitch, transform.localEulerAngles.y, -sideways * 8f);
+            transform.rotation = Quaternion.Euler(pitch, yaw, -sideways * 8f);
+            transform.Translate(new Vector3(sideways, lift, forward) * moveSpeed * Time.deltaTime, Space.Self);
             lookDelta = Vector2.zero;
             if (Input.GetKeyDown(KeyCode.F)) LaunchMissile();
         }
@@ -48,7 +60,7 @@ namespace IranWar
                         { moveFinger = -1; moveInput = Vector2.zero; }
                     }
                 }
-                else
+                else if (t.position.x < Screen.width - 175f && t.position.y > 150f)
                 {
                     if (t.phase == TouchPhase.Began && lookFinger == -1) lookFinger = t.fingerId;
                     if (t.fingerId == lookFinger)
