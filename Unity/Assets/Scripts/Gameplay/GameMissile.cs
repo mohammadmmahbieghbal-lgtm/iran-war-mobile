@@ -16,12 +16,6 @@ namespace IranWar {
    transform.position+=d.normalized*travelSpeed*Time.deltaTime;
    transform.rotation=Quaternion.LookRotation(d.normalized);
   }
-  private void Impact(){
-   var flash=GameObject.CreatePrimitive(PrimitiveType.Sphere);flash.name="Impact_Flash";flash.transform.position=transform.position;flash.transform.localScale=Vector3.one*2.5f;
-   var r=flash.GetComponent<Renderer>();r.material=new Material(Shader.Find("Standard"));r.material.color=new Color(1f,.42f,.12f);
-   Object.Destroy(flash,0.22f);
-   var lightObject=new GameObject("Impact_Light");lightObject.transform.position=transform.position;var l=lightObject.AddComponent<Light>();l.color=new Color(1f,.48f,.2f);l.intensity=5f;l.range=18f;Object.Destroy(lightObject,.35f);
-   Object.Destroy(gameObject);
-  }
+  private void Impact(){ImpactEffects.Spawn(transform.position);Destroy(gameObject);}
  }
 }
