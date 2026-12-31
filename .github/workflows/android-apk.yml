@@ -37,7 +37,10 @@ jobs:
           mkdir -p source build
           unzip -t IRAN_WAR_Mobile_Prototype_0.3.zip
           unzip -q IRAN_WAR_Mobile_Prototype_0.3.zip -d source
-          cp -a "$GITHUB_WORKSPACE/overrides/." "$(find source -type f -name project.godot -print -quit | xargs dirname)/"
+          PROJECT_FILE="$(find source -type f -name project.godot -print -quit)"
+          PROJECT_DIR="$(dirname "$PROJECT_FILE")"
+          cp -a "$GITHUB_WORKSPACE/overrides/." "$PROJECT_DIR/"
+          sed -i 's#run/main_scene=.*#run/main_scene="res://scenes/CombatHangar.tscn"#' "$PROJECT_FILE"
           PROJECT_FILE="$(find source -type f -name project.godot -print -quit)"
           test -n "$PROJECT_FILE"
           PROJECT_DIR="$(dirname "$PROJECT_FILE")"
