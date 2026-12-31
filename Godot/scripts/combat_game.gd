@@ -172,7 +172,7 @@ func _build_tree_scatter() -> void:
 	noise.frequency = 0.035
 	var broad := _tree_broad_noise()
 	var detail := _tree_detail_noise()
-	var tree := ConeMesh.new()
+	var tree := CylinderMesh.new()
 	tree.bottom_radius = 1.05
 	tree.top_radius = 0.08
 	tree.height = 4.8
@@ -554,7 +554,6 @@ func _mat(color: Color) -> StandardMaterial3D:
 	material.metallic = 0.08
 	material.detail_enabled = true
 	material.detail_albedo = _get_surface_detail()
-	material.detail_blend_mode = BaseMaterial3D.DETAIL_BLEND_MODE_MUL
 	material.detail_uv1_scale = Vector3(5.0, 5.0, 1.0)
 	material.roughness_texture = _get_surface_detail()
 	return material
