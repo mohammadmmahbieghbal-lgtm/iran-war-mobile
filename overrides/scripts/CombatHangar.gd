@@ -32,14 +32,8 @@ func _build_world() -> void:
 	e.ambient_light_color = Color("#9ba9b8")
 	e.ambient_light_energy = 0.55
 	e.tonemap_mode = Environment.TONE_MAPPER_ACES
-	e.ssao_enabled = true
-	e.ssao_radius = 2.2
-	e.ssao_intensity = 1.1
 	e.glow_enabled = true
 	e.glow_intensity = 0.7
-	e.volumetric_fog_enabled = true
-	e.volumetric_fog_density = 0.012
-	e.volumetric_fog_albedo = Color("#a7b4c2")
 	env.environment = e
 	add_child(env)
 	var sun := DirectionalLight3D.new()
@@ -64,11 +58,6 @@ func _build_world() -> void:
 	road.position = Vector3(0, -0.055, -35)
 	road.material_override = _procedural_surface(true)
 	add_child(road)
-	var reflection := ReflectionProbe.new()
-	reflection.position = Vector3(0, 2.0, -9.0)
-	reflection.size = Vector3(28, 12, 35)
-	reflection.update_mode = ReflectionProbe.UPDATE_ALWAYS
-	add_child(reflection)
 	var floor_body := StaticBody3D.new()
 	floor_body.position.y = -0.6
 	var floor_shape := CollisionShape3D.new()
