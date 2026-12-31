@@ -363,12 +363,16 @@ void fragment() {
 	var panel := PanelContainer.new()
 	panel.position = Vector2(950, 18)
 	panel.size = Vector2(310, 660)
+	panel.add_theme_stylebox_override("panel", _hud_panel_style())
 	ui.add_child(panel)
 	var layout := VBoxContainer.new()
 	panel.add_child(layout)
 	status_label = Label.new()
 	status_label.text = "LAUNCHER SYSTEM"
 	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	status_label.add_theme_font_size_override("font_size", 19)
+	status_label.add_theme_color_override("font_color", Color(0.72, 0.94, 0.83))
+	status_label.custom_minimum_size.y = 48
 	layout.add_child(status_label)
 	_add_button(layout, "DRIVER SEAT", _enter_driver)
 	_add_button(layout, "OPERATOR SEAT", _enter_operator)
@@ -379,6 +383,7 @@ void fragment() {
 	_add_button(layout, "LAUNCH", _launch)
 	var controls := HBoxContainer.new()
 	controls.position = Vector2(18, 610)
+	controls.add_theme_constant_override("separation", 10)
 	ui.add_child(controls)
 	_add_button(controls, "REV", func(): _set_drive(-1, 0))
 	_add_button(controls, "FWD", func(): _set_drive(1, 0))
@@ -389,9 +394,38 @@ void fragment() {
 func _add_button(parent: Control, caption: String, action: Callable) -> void:
 	var button := Button.new()
 	button.text = caption
-	button.custom_minimum_size = Vector2(110, 54)
+	button.custom_minimum_size = Vector2(110, 64)
+	button.add_theme_font_size_override("font_size", 17)
+	button.add_theme_color_override("font_color", Color(0.88, 0.95, 0.91))
+	button.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0))
+	button.add_theme_stylebox_override("normal", _hud_button_style(Color(0.08, 0.15, 0.16, 0.94)))
+	button.add_theme_stylebox_override("hover", _hud_button_style(Color(0.12, 0.27, 0.24, 0.98)))
+	button.add_theme_stylebox_override("pressed", _hud_button_style(Color(0.20, 0.38, 0.29, 1.0)))
+	button.focus_mode = Control.FOCUS_NONE
 	button.pressed.connect(action)
 	parent.add_child(button)
+
+func _hud_panel_style() -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.025, 0.055, 0.06, 0.91)
+	style.border_color = Color(0.24, 0.52, 0.42, 0.9)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(12)
+	style.content_margin_left = 12
+	style.content_margin_right = 12
+	style.content_margin_top = 12
+	style.content_margin_bottom = 12
+	return style
+
+func _hud_button_style(color: Color) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = color
+	style.border_color = Color(0.22, 0.46, 0.39, 0.9)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(8)
+	style.content_margin_left = 8
+	style.content_margin_right = 8
+	return style
 
 func _set_status(value: String) -> void:
 	if is_instance_valid(status_label):
