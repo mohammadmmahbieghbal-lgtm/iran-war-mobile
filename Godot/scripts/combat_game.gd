@@ -130,6 +130,8 @@ func _build_tree_scatter() -> void:
 	var noise := FastNoiseLite.new()
 	noise.seed = 2026
 	noise.frequency = 0.035
+	var broad := _tree_broad_noise()
+	var detail := _tree_detail_noise()
 	var tree := ConeMesh.new()
 	tree.bottom_radius = 1.05
 	tree.top_radius = 0.08
@@ -156,7 +158,7 @@ func _build_tree_scatter() -> void:
 			continue
 		if noise.get_noise_2d(x, z) < -0.25:
 			continue
-		var h := _terrain_height(x, z, _tree_broad_noise(), _tree_detail_noise())
+		var h := _terrain_height(x, z, broad, detail)
 		var scale := rng.randf_range(0.65, 1.35)
 		var basis := Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(scale, scale, scale))
 		transforms.append(Transform3D(basis, Vector3(x, h + 2.2 * scale, z)))
