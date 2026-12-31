@@ -1,18 +1,8 @@
 using UnityEngine;
-
-namespace IranWar
-{
-    [RequireComponent(typeof(Rigidbody))]
-    public sealed class GameMissile : MonoBehaviour
-    {
-        [SerializeField] private float lifetime = 6f;
-        private void Start() { Destroy(gameObject, lifetime); }
-
-        private void OnCollisionEnter(Collision collision)
-        {
-            var target = collision.collider.GetComponentInParent<PracticeTarget>();
-            if (target != null) target.Hit();
-            Destroy(gameObject);
-        }
-    }
+namespace IranWar {
+ public sealed class GameMissile : MonoBehaviour {
+  [SerializeField] private float travelSpeed=30f; private Vector3 destination; private bool launched;
+  public void SetDestination(Vector3 point){destination=point;launched=true;}
+  private void Update(){if(!launched)return;Vector3 d=destination-transform.position;if(d.magnitude<1.2f){Destroy(gameObject);return;}transform.position+=d.normalized*travelSpeed*Time.deltaTime;transform.rotation=Quaternion.LookRotation(d.normalized);}
+ }
 }
