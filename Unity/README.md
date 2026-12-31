@@ -8,16 +8,17 @@ A fictional remote-drone combat game focused on piloting, base defense and arcad
 ## Current prototype scaffold
 - Procedurally generated island, simple buildings and a base.
 - Three selectable drone profiles: Scout, Ranger and Heavy.
-- Each profile changes flight speed, turning response and in-game missile cooldown.
-- Touch-drag flight view, movement area and lift controls.
-- Five practice targets and simple game missiles.
-- Keyboard flight in the Unity Editor (WASD, Space/Ctrl, F to launch).
+- Touch flight controls and keyboard controls in the Unity Editor.
+- Five practice targets with mission tracking.
+- HUD shows score and remaining targets; each target gives 100 points.
+- Game missiles collide with practice targets.
+- Mission-complete message appears when all practice targets are cleared.
 
 ## Planned next steps
-1. Improve drone selection and HUD presentation.
-2. Add target markers, mission score and feedback.
-3. Add buildable base structures and defenses.
-4. Add teams and LAN multiplayer (target: up to 10 players).
-5. Improve visuals and optimize for Android.
+1. Add visible target markers and mission guidance.
+2. Add buildable base structures and defenses.
+3. Add teams and LAN multiplayer (target: up to 10 players).
+4. Improve visuals and optimize for Android.
+5. Open and validate the project in Unity Editor, then prepare Android build automation.
 
 Unity Editor is required to open and validate the project. Android builds through GitHub Actions require valid Unity license activation.
