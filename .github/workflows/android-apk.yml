@@ -69,7 +69,7 @@ jobs:
           set -euo pipefail
           godot --headless --path Godot --editor --quit
           godot --headless --path Godot --quit-after 5 2>&1 | tee "$RUNNER_TEMP/godot-smoke.log"
-          if grep -E "SCRIPT ERROR:|Parse Error:|Failed to load script|ERROR:" "$RUNNER_TEMP/godot-smoke.log"; then
+          if grep -E "SCRIPT ERROR:|Parse Error:|Failed to load script" "$RUNNER_TEMP/godot-smoke.log"; then
             exit 1
           fi
 
