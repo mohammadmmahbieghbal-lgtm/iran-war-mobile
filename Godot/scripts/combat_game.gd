@@ -60,17 +60,32 @@ func _build_world() -> void:
 		_add_box("Boundary_X", Vector3(side * 90, 5, 0), Vector3(2, 10, 180), Color(0.24, 0.28, 0.27))
 	_add_box("Spawn_Pad", Vector3(0, 0.05,  -62), Vector3(24, 0.15, 18), Color(0.18, 0.25, 0.26))
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-38, -28, 0)
-	sun.light_energy = 1.25
+	sun.name = "LateAfternoonSun"
+	sun.rotation_degrees = Vector3(-24, -32, 0)
+	sun.light_color = Color(1.0, 0.82, 0.65)
+	sun.light_energy = 1.35
 	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 120.0
 	add_child(sun)
 	var world := WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.48, 0.54, 0.56)
-	env.ambient_light_energy = 0.7
+	var sky := Sky.new()
+	var sky_material := PhysicalSkyMaterial.new()
+	sky_material.energy_multiplier = 0.85
+	sky_material.sun_angle_max = 18.0
+	sky_material.ground_color = Color(0.24, 0.25, 0.22)
+	sky.sky_material = sky_material
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_sky_contribution = 0.75
+	env.ambient_light_energy = 0.8
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 1.05
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.68, 0.72, 0.73)
+	env.fog_density = 0.0018
+	env.fog_sky_affect = 0.8
 	world.environment = env
 	add_child(world)
 
