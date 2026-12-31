@@ -46,6 +46,7 @@ func _build_world() -> void:
 	_build_procedural_terrain()
 	_build_tree_scatter()
 	_build_cloud_layer()
+	_build_water_surface()
 	var floor_body := StaticBody3D.new()
 	var floor_shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
@@ -215,6 +216,42 @@ func _tree_detail_noise() -> FastNoiseLite:
 	n.frequency = 0.055
 	n.fractal_octaves = 3
 	return n
+
+func _build_water_surface() -> void:
+	var water := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(34.0, 25.0)
+	plane.subdivide_width = 32
+	plane.subdivide_depth = 24
+	water.mesh = plane
+	water.position = Vector3(-24.0, 0.16, 20.0)
+	var shader := Shader.new()
+	shader.code = """
+shader_type spatial;
+render_mode blend_mix, depth_draw_opaque, cull_back;
+uniform vec4 deep_color : source_color = vec4(0.025, 0.13, 0.17, 1.0);
+uniform vec4 shallow_color : source_color = vec4(0.12, 0.34, 0.37, 1.0);
+uniform float wave_height = 0.11;
+uniform float wave_speed = 0.7;
+void vertex() {
+	float wave_a = sin(VERTEX.x * 0.42 + TIME * wave_speed);
+	float wave_b = cos(VERTEX.z * 0.58 - TIME * wave_speed * 0.8);
+	VERTEX.y += (wave_a + wave_b) * wave_height * 0.5;
+}
+void fragment() {
+	float ripple = sin(UV.x * 95.0 + TIME * 1.3) * cos(UV.y * 78.0 - TIME);
+	float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+	ALBEDO = mix(deep_color.rgb, shallow_color.rgb, 0.35 + ripple * 0.06 + fresnel * 0.3);
+	METALLIC = 0.28;
+	ROUGHNESS = 0.19 + abs(ripple) * 0.08;
+	SPECULAR = 0.8;
+	ALPHA = 0.88;
+}
+"""
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	water.material_override = material
+	add_child(water)
 
 func _build_cloud_layer() -> void:
 	var cloud_noise := FastNoiseLite.new()
