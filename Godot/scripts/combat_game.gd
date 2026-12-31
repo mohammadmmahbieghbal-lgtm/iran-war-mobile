@@ -65,6 +65,10 @@ func _build_world() -> void:
 	_build_desert_props()
 	_build_hangar()
 	_build_world_details()
+	_build_tree_scatter()
+	_build_environment_details()
+	_build_water_surface()
+	_build_cloud_layer()
 	var floor_body := StaticBody3D.new()
 	var floor_shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
@@ -480,6 +484,38 @@ func _build_vehicle() -> void:
 			tube.rotation_degrees.x = 90
 			vehicle.add_child(tube)
 	_add_vehicle_box("Rear_Lights", Vector3(0, 0.62, 4.48), Vector3(2.4, 0.25, 0.12), Color(0.55, 0.12, 0.08))
+	_build_vehicle_visual_upgrade()
+
+func _build_vehicle_visual_upgrade() -> void:
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color(0.055, 0.12, 0.15, 0.82)
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.metallic = 0.28
+	glass.roughness = 0.18
+	glass.clearcoat_enabled = true
+	glass.clearcoat = 0.8
+	var metal := StandardMaterial3D.new()
+	metal.albedo_color = Color(0.19, 0.23, 0.19)
+	metal.metallic = 0.62
+	metal.roughness = 0.38
+	var rubber := _mat(Color(0.035, 0.042, 0.04))
+	for side in [-1.0, 1.0]:
+		_add_vehicle_box("Armored_Side_Sill", Vector3(side * 2.52, -0.02, 0.0), Vector3(0.22, 0.38, 6.6), Color(0.12, 0.16, 0.13))
+		_add_vehicle_box("Cabin_Side_Glass", Vector3(side * 1.89, 1.68, -2.72), Vector3(0.035, 0.58, 0.88), Color(0.055, 0.12, 0.15))
+		_add_vehicle_box("Mirror_Arm", Vector3(side * 2.12, 1.48, -3.25), Vector3(0.42, 0.08, 0.08), Color(0.10, 0.12, 0.10))
+		_add_vehicle_box("Side_Mirror", Vector3(side * 2.32, 1.52, -3.25), Vector3(0.16, 0.28, 0.24), Color(0.08, 0.11, 0.11))
+		_add_vehicle_box("Wheel_Arch_Front", Vector3(side * 2.58, 0.02, -3.12), Vector3(0.18, 1.55, 1.75), Color(0.13, 0.17, 0.14))
+		_add_vehicle_box("Wheel_Arch_Middle", Vector3(side * 2.58, 0.02, 0.0), Vector3(0.18, 1.55, 1.75), Color(0.13, 0.17, 0.14))
+		_add_vehicle_box("Wheel_Arch_Rear", Vector3(side * 2.58, 0.02, 3.12), Vector3(0.18, 1.55, 1.75), Color(0.13, 0.17, 0.14))
+	_add_vehicle_box("Front_Headlight_Left", Vector3(-1.78, 0.62, -4.48), Vector3(0.52, 0.34, 0.12), Color(0.88, 0.78, 0.52))
+	_add_vehicle_box("Front_Headlight_Right", Vector3(1.78, 0.62, -4.48), Vector3(0.52, 0.34, 0.12), Color(0.88, 0.78, 0.52))
+	_add_vehicle_box("Front_Grille_Trim", Vector3(0, 0.58, -4.56), Vector3(1.9, 0.08, 0.08), Color(0.32, 0.36, 0.31))
+	_add_vehicle_box("Roof_Equipment", Vector3(0, 2.22, -2.55), Vector3(1.15, 0.12, 0.42), Color(0.10, 0.14, 0.12))
+	_add_vehicle_box("Rear_Storage_Left", Vector3(-1.72, 1.15, 4.32), Vector3(0.78, 0.92, 0.42), Color(0.18, 0.22, 0.18))
+	_add_vehicle_box("Rear_Storage_Right", Vector3(1.72, 1.15, 4.32), Vector3(0.78, 0.92, 0.42), Color(0.18, 0.22, 0.18))
+	_add_vehicle_box("Front_Bumper_Guard", Vector3(0, 0.28, -4.78), Vector3(2.7, 0.12, 0.12), Color(0.24, 0.28, 0.24))
+	_add_vehicle_box("Cabin_Door_Handle_Left", Vector3(-1.91, 1.02, -2.15), Vector3(0.06, 0.08, 0.32), Color(0.62, 0.62, 0.53))
+	_add_vehicle_box("Cabin_Door_Handle_Right", Vector3(1.91, 1.02, -2.15), Vector3(0.06, 0.08, 0.32), Color(0.62, 0.62, 0.53))
 
 func _build_hangar() -> void:
 	var hangar_center := Vector3(0, 0, -78)
