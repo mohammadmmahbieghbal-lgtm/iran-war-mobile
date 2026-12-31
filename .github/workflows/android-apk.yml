@@ -44,6 +44,12 @@ jobs:
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           godot --version
           echo "Godot project found at $PROJECT_DIR"
+          # Android export requires ETC2/ASTC texture import support.
+          if ! grep -q '^rendering/textures/vram_compression/import_etc2_astc=' "$PROJECT_DIR/project.godot"; then
+            printf '\\nrendering/textures/vram_compression/import_etc2_astc=true\\n' >> "$PROJECT_DIR/project.godot"
+          else
+            sed -i 's/^rendering\\/textures\\/vram_compression\\/import_etc2_astc=.*/rendering\\/textures\\/vram_compression\\/import_etc2_astc=true/' "$PROJECT_DIR/project.godot"
+          fi
 
       - name: Configure Android export tools
         shell: bash
@@ -88,7 +94,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build
-          godot --headless --path "$PROJECT_DIR" --export-debug "Android" "$GITHUB_WORKSPACE/build/IRAN_WAR.apk"
+          export GODOT_ANDROID_KEYSTORE_DEBUG_PATH="$HOME/debug.keystore"
+          export GODOT_ANDROID_KEYSTORE_DEBUG_USER="androiddebugkey"
+          export GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD="android"
+          godot --headless --path "$PROJECT_DIR" --verbose --export-debug "Android" "$GITHUB_WORKSPACE/build/IRAN_WAR.apk"
 
       - name: Verify APK
         shell: bash
