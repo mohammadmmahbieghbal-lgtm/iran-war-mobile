@@ -48,6 +48,14 @@ func _build_world() -> void:
 	gm.roughness = 1.0
 	ground.material_override = gm
 	add_child(ground)
+	var floor_body := StaticBody3D.new()
+	floor_body.position.y = -0.6
+	var floor_shape := CollisionShape3D.new()
+	var floor_box := BoxShape3D.new()
+	floor_box.size = Vector3(180, 1, 180)
+	floor_shape.shape = floor_box
+	floor_body.add_child(floor_shape)
+	add_child(floor_body)
 	for i in range(18):
 		var block := MeshInstance3D.new()
 		var box := BoxMesh.new()
@@ -231,9 +239,9 @@ func _show_hangar() -> void:
 	if is_instance_valid(camera):
 		camera.queue_free()
 		camera = null
-	for v in vehicle_nodes:
-		v.visible = true
-		v.scale = Vector3.ONE * (1.12 if v.get_index() == selected_vehicle else 0.88)
+	for i in range(vehicle_nodes.size()):
+		vehicle_nodes[i].visible = true
+		vehicle_nodes[i].scale = Vector3.ONE * (1.12 if i == selected_vehicle else 0.88)
 	status_label.text = "HANGAR  //  SELECT YOUR VEHICLE"
 	map_panel.visible = false
 	var cam := Camera3D.new()
@@ -273,12 +281,29 @@ func _deploy() -> void:
 	camera = cam
 	status_label.text = "LIVE OPERATION  //  " + vehicle_names[selected_vehicle]
 	map_panel.visible = false
-	var fire := _button(hud.get_child(0),"FIRE",Vector2(-105,-145),Vector2(88,58),true)
+	var root_ui := hud.get_child(0) as Control
+	var pad := _panel(root_ui,Vector2(18,-150),Vector2(150,132))
+	pad.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	pad.position = Vector2(18,-150)
+	var up := _button(pad,"▲",Vector2(52,5),Vector2(44,36))
+	var left := _button(pad,"◀",Vector2(5,48),Vector2(44,36))
+	var down := _button(pad,"▼",Vector2(52,48),Vector2(44,36))
+	var right := _button(pad,"▶",Vector2(99,48),Vector2(44,36))
+	up.pressed.connect(_move_step.bind(Vector2(0,-1)))
+	down.pressed.connect(_move_step.bind(Vector2(0,1)))
+	left.pressed.connect(_move_step.bind(Vector2(-1,0)))
+	right.pressed.connect(_move_step.bind(Vector2(1,0)))
+	var fire := _button(root_ui,"FIRE",Vector2(-105,-145),Vector2(88,58),true)
 	fire.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	fire.pressed.connect(_fire)
-	var jump := _button(hud.get_child(0),"JUMP",Vector2(-205,-90),Vector2(78,42))
+	var jump := _button(root_ui,"JUMP",Vector2(-205,-90),Vector2(78,42))
 	jump.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	jump.pressed.connect(_jump)
+
+func _move_step(v: Vector2) -> void:
+	if is_instance_valid(player):
+		var direction := player.global_transform.basis * Vector3(v.x,0,v.y)
+		player.global_position += direction.normalized() * 0.8
 
 func _toggle_map() -> void:
 	map_panel.visible = not map_panel.visible
