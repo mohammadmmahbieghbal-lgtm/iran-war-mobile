@@ -31,12 +31,24 @@ func _build_world() -> void:
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color("#9ba9b8")
 	e.ambient_light_energy = 0.55
-	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	e.tonemap_mode = Environment.TONE_MAPPER_ACES
+	e.ssao_enabled = true
+	e.ssao_radius = 2.2
+	e.ssao_intensity = 1.1
+	e.glow_enabled = true
+	e.glow_intensity = 0.7
+	e.volumetric_fog_enabled = true
+	e.volumetric_fog_density = 0.012
+	e.volumetric_fog_albedo = Color("#a7b4c2")
 	env.environment = e
 	add_child(env)
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-48, -32, 0)
-	sun.light_energy = 1.25
+	sun.rotation_degrees = Vector3(-12, -32, 0)
+	sun.light_energy = 1.45
+	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.directional_shadow_max_distance = 85.0
+	sun.shadow_blur = 2.0
 	add_child(sun)
 	var ground := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
@@ -52,6 +64,11 @@ func _build_world() -> void:
 	road.position = Vector3(0, -0.055, -35)
 	road.material_override = _procedural_surface(true)
 	add_child(road)
+	var reflection := ReflectionProbe.new()
+	reflection.position = Vector3(0, 2.0, -9.0)
+	reflection.size = Vector3(28, 12, 35)
+	reflection.update_mode = ReflectionProbe.UPDATE_ALWAYS
+	add_child(reflection)
 	var floor_body := StaticBody3D.new()
 	floor_body.position.y = -0.6
 	var floor_shape := CollisionShape3D.new()
@@ -91,10 +108,13 @@ func _build_hangar() -> void:
 func _make_vehicle(kind: int) -> Node3D:
 	var root := Node3D.new()
 	var body_color := [Color("#66735b"),Color("#59616a"),Color("#596b70")][kind]
-	var body := _box(Vector3(3.4,1.1,5.1), Vector3(0,1.0,0), body_color)
+	var body: MeshInstance3D
+	if kind == 0:
+		body = _make_blue_sedan_body()
+	else:
+		body = _box(Vector3(3.4,1.1,5.1), Vector3(0,1.0,0), body_color)
 	root.add_child(body)
 	if kind == 0:
-		root.add_child(_box(Vector3(2.2,0.9,2.2), Vector3(0,1.9,-0.2), Color("#46584c")))
 		for x in [-1.7,1.7]:
 			for z in [-1.6,1.6]:
 				var wheel := _cylinder(0.48,0.35,Vector3(x,0.55,z),Color("#20252a"))
@@ -123,6 +143,11 @@ func _box(size: Vector3, pos: Vector3, color: Color) -> MeshInstance3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
 	mat.roughness = 0.86
+	if color == Color("#1765a8"):
+		mat.metallic = 0.48
+		mat.clearcoat_enabled = true
+		mat.clearcoat = 0.85
+		mat.clearcoat_roughness = 0.12
 	m.material_override = mat
 	return m
 
@@ -367,8 +392,9 @@ void fragment() {
 	float n = broad * 0.48 + fine * 0.34 + grain * 0.18;
 	""" + ("""
 	vec3 base = vec3(0.105, 0.112, 0.115);
-	ALBEDO = base * (0.68 + n * 0.62);
-	ROUGHNESS = 0.92 + grain * 0.07;
+	float wet_mask = smoothstep(0.42, 0.78, noise2(p * 0.11 + vec2(8.3, 2.7)));
+	ALBEDO = base * (0.62 + n * 0.66) * mix(1.0, 0.82, wet_mask);
+	ROUGHNESS = mix(0.94, 0.19, wet_mask) + grain * 0.035;
 	""" if asphalt else """
 	vec3 base = vec3(0.31, 0.285, 0.225);
 	ALBEDO = base * (0.70 + n * 0.58);
@@ -421,4 +447,23 @@ void fragment() {
 	material.shader = shader
 	material.set_shader_parameter("rock_color", base_color)
 	return material
+
+
+
+func _make_blue_sedan_body() -> MeshInstance3D:
+	var root := Node3D.new()
+	root.add_child(_box(Vector3(2.25, 0.72, 4.55), Vector3(0, 1.05, 0), Color("#1765a8")))
+	root.add_child(_box(Vector3(1.82, 0.82, 2.05), Vector3(0, 1.78, 0.12), Color("#15558c")))
+	root.add_child(_box(Vector3(2.12, 0.16, 1.05), Vector3(0, 1.48, -1.62), Color("#1d70b8")))
+	root.add_child(_box(Vector3(2.1, 0.18, 0.82), Vector3(0, 1.47, 1.72), Color("#155d9c")))
+	root.add_child(_box(Vector3(2.28, 0.16, 0.18), Vector3(0, 0.82, -2.34), Color("#aab5bd")))
+	root.add_child(_box(Vector3(2.28, 0.16, 0.18), Vector3(0, 0.82, 2.34), Color("#aab5bd")))
+	for x in [-0.78, 0.78]:
+		root.add_child(_box(Vector3(0.42, 0.18, 0.08), Vector3(x, 1.35, -2.3), Color("#f4e8bd")))
+	var carrier := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(0.01, 0.01, 0.01)
+	carrier.mesh = mesh
+	carrier.add_child(root)
+	return carrier
 
