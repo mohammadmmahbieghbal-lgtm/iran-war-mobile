@@ -8,40 +8,52 @@ namespace IranWar
         {
             Application.targetFrameRate = 60;
             QualitySettings.vSyncCount = 0;
-            BuildArena();
-            BuildPlayer();
+            BuildIsland();
+            BuildDrone();
             BuildLighting();
         }
 
-        private void BuildArena()
+        private void BuildIsland()
         {
             var ground = GameObject.CreatePrimitive(PrimitiveType.Plane);
-            ground.name = "Arena_Ground";
-            ground.transform.localScale = new Vector3(12f, 1f, 12f);
-            ground.GetComponent<Renderer>().material = MakeMaterial(new Color(0.24f, 0.28f, 0.22f));
+            ground.name = "Battle_Island";
+            ground.transform.localScale = new Vector3(18f, 1f, 18f);
+            ground.GetComponent<Renderer>().material = MakeMaterial(new Color(0.24f, 0.31f, 0.22f));
 
-            for (int i = 0; i < 12; i++)
+            for (int i = 0; i < 14; i++)
             {
-                var block = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                block.name = "Cover_" + i;
-                block.transform.position = new Vector3(Random.Range(-45, 45), 1f, Random.Range(-45, 45));
-                block.transform.localScale = new Vector3(Random.Range(3, 7), 2, Random.Range(2, 5));
-                block.GetComponent<Renderer>().material = MakeMaterial(new Color(0.34f, 0.32f, 0.27f));
+                var building = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                building.name = "Base_Building_" + i;
+                building.transform.position = new Vector3(Random.Range(-65, 65), Random.Range(2, 5), Random.Range(-65, 65));
+                building.transform.localScale = new Vector3(Random.Range(5, 10), Random.Range(4, 10), Random.Range(5, 10));
+                building.GetComponent<Renderer>().material = MakeMaterial(new Color(0.38f, 0.39f, 0.35f));
             }
         }
 
-        private void BuildPlayer()
+        private void BuildDrone()
         {
-            var player = new GameObject("Player");
-            player.transform.position = new Vector3(0, 1.1f, -12f);
-            var controller = player.AddComponent<CharacterController>();
-            controller.height = 1.8f;
-            controller.radius = 0.35f;
-            player.AddComponent<MobilePlayerController>();
+            var drone = new GameObject("Player_Drone");
+            drone.transform.position = new Vector3(0, 18, -25);
+            var body = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            body.name = "Drone_Body";
+            body.transform.SetParent(drone.transform);
+            body.transform.localScale = new Vector3(1.5f, 0.35f, 2f);
+            body.GetComponent<Renderer>().material = MakeMaterial(new Color(0.16f, 0.19f, 0.18f));
 
-            var cameraObject = new GameObject("PlayerCamera");
-            cameraObject.transform.SetParent(player.transform);
-            cameraObject.transform.localPosition = new Vector3(0, 0.62f, 0);
+            for (int i = 0; i < 4; i++)
+            {
+                var rotor = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                rotor.name = "Rotor_" + i;
+                rotor.transform.SetParent(drone.transform);
+                rotor.transform.localPosition = new Vector3(i % 2 == 0 ? -1.1f : 1.1f, 0.1f, i < 2 ? -0.8f : 0.8f);
+                rotor.transform.localScale = new Vector3(0.55f, 0.04f, 0.55f);
+                rotor.GetComponent<Renderer>().material = MakeMaterial(new Color(0.08f, 0.08f, 0.08f));
+            }
+            drone.AddComponent<DroneController>();
+            var cameraObject = new GameObject("DroneCamera");
+            cameraObject.transform.SetParent(drone.transform);
+            cameraObject.transform.localPosition = new Vector3(0, 3.5f, -8f);
+            cameraObject.transform.localRotation = Quaternion.Euler(12f, 0, 0);
             cameraObject.tag = "MainCamera";
             cameraObject.AddComponent<Camera>();
             cameraObject.AddComponent<AudioListener>();
@@ -52,15 +64,14 @@ namespace IranWar
             var lightObject = new GameObject("Sun");
             var sun = lightObject.AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.intensity = 1.15f;
-            lightObject.transform.rotation = Quaternion.Euler(45f, -30f, 0f);
+            sun.intensity = 1.2f;
+            lightObject.transform.rotation = Quaternion.Euler(50f, -30f, 0);
             RenderSettings.ambientLight = new Color(0.48f, 0.49f, 0.46f);
         }
 
         private static Material MakeMaterial(Color color)
         {
-            var shader = Shader.Find("Standard");
-            var material = new Material(shader);
+            var material = new Material(Shader.Find("Standard"));
             material.color = color;
             return material;
         }
