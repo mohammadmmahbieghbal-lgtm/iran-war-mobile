@@ -43,11 +43,15 @@ func _build_world() -> void:
 	plane.size = Vector2(180, 180)
 	ground.mesh = plane
 	ground.position.y = -0.12
-	var gm := StandardMaterial3D.new()
-	gm.albedo_color = Color("#77715e")
-	gm.roughness = 1.0
-	ground.material_override = gm
+	ground.material_override = _procedural_surface(false)
 	add_child(ground)
+	var road := MeshInstance3D.new()
+	var road_mesh := PlaneMesh.new()
+	road_mesh.size = Vector2(12, 120)
+	road.mesh = road_mesh
+	road.position = Vector3(0, -0.055, -35)
+	road.material_override = _procedural_surface(true)
+	add_child(road)
 	var floor_body := StaticBody3D.new()
 	floor_body.position.y = -0.6
 	var floor_shape := CollisionShape3D.new()
@@ -339,3 +343,42 @@ func _unhandled_input(event: InputEvent) -> void:
 		if is_instance_valid(camera):
 			camera.rotate_x(-event.relative.y*0.003)
 			camera.rotation.x = clamp(camera.rotation.x,-0.8,0.5)
+
+func _procedural_surface(asphalt: bool) -> ShaderMaterial:
+	var shader := Shader.new()
+	shader.code = """
+shader_type spatial;
+render_mode diffuse_burley, specular_schlick_ggx;
+float hash21(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+float noise2(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+		mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+void fragment() {
+	vec2 p = UV * 180.0;
+	float broad = noise2(p * 0.075);
+	float fine = noise2(p * 1.7);
+	float grain = noise2(p * 7.5);
+	float n = broad * 0.48 + fine * 0.34 + grain * 0.18;
+	""" + ("""
+	vec3 base = vec3(0.105, 0.112, 0.115);
+	ALBEDO = base * (0.68 + n * 0.62);
+	ROUGHNESS = 0.92 + grain * 0.07;
+	""" if asphalt else """
+	vec3 base = vec3(0.31, 0.285, 0.225);
+	ALBEDO = base * (0.70 + n * 0.58);
+	ROUGHNESS = 1.0;
+	""") + """
+}
+"""
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	return material
+
