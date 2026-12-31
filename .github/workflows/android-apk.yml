@@ -1,14 +1,11 @@
-name: Build Android APK
-run-name: IRAN WAR APK - Android 14 export
+name: Build Godot Android APK
 
 on:
   workflow_dispatch:
   push:
+    branches: [ main ]
     paths:
-      - '**.gd'
-      - '**.tscn'
-      - '**.zip'
-      - 'project.godot'
+      - 'Godot/**'
       - 'export_presets.cfg'
       - '.github/workflows/android-apk.yml'
 
@@ -29,35 +26,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Check archive and extract project
+      - name: Prepare project
         shell: bash
         run: |
           set -euo pipefail
-          test -s IRAN_WAR_Mobile_Prototype_0.3.zip
-          mkdir -p source build
-          unzip -t IRAN_WAR_Mobile_Prototype_0.3.zip
-          unzip -q IRAN_WAR_Mobile_Prototype_0.3.zip -d source
-          PROJECT_FILE="$(find source -type f -name project.godot -print -quit)"
-          PROJECT_DIR="$(dirname "$PROJECT_FILE")"
-          cp -a "$GITHUB_WORKSPACE/overrides/." "$PROJECT_DIR/"
-          sed -i 's#run/main_scene=.*#run/main_scene="res://scenes/CombatHangar.tscn"#' "$PROJECT_FILE"
-          PROJECT_FILE="$(find source -type f -name project.godot -print -quit)"
-          test -n "$PROJECT_FILE"
-          PROJECT_DIR="$(dirname "$PROJECT_FILE")"
-          cp export_presets.cfg "$PROJECT_DIR/export_presets.cfg"
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          test -s Godot/project.godot
+          test -s Godot/scenes/main.tscn
+          test -s Godot/scripts/combat_game.gd
+          cp export_presets.cfg Godot/export_presets.cfg
           godot --version
-          echo "Godot project found at $PROJECT_DIR"
-          # Enable ETC2/ASTC import without requiring Python in the build container.
-          sed -i '/^textures\/vram_compression\/import_etc2_astc=/d; /^rendering\/textures\/vram_compression\/import_etc2_astc=/d' "$PROJECT_DIR/project.godot"
-          if grep -q '^\[rendering\]' "$PROJECT_DIR/project.godot"; then
-            sed -i '/^\[rendering\]/a textures/vram_compression/import_etc2_astc=true' "$PROJECT_DIR/project.godot"
-          else
-            printf '\n[rendering]\ntextures/vram_compression/import_etc2_astc=true\n' >> "$PROJECT_DIR/project.godot"
-          fi
-          grep -A2 '^\[rendering\]' "$PROJECT_DIR/project.godot"
+          mkdir -p build
 
-      - name: Configure Android 14 export tools
+      - name: Configure Android export
         shell: bash
         run: |
           set -euo pipefail
@@ -67,21 +47,11 @@ jobs:
           echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
-          test -x "$JAVA_HOME/bin/java"
-          test -x "$JAVA_HOME/bin/javac"
           SDKMANAGER="$(find "$ANDROID_HOME" -type f -name sdkmanager -print -quit)"
           test -n "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0" "cmdline-tools;latest" "cmake;3.10.2.4988404" "ndk;23.2.8568313"
-          test -x "$ANDROID_HOME/platform-tools/adb"
-          test -x "$ANDROID_HOME/build-tools/34.0.0/apksigner"
-          test -d "$ANDROID_HOME/platforms/android-34"
-          mkdir -p "$HOME/.local/share/godot/export_templates" "$HOME/.config/godot"
-          TEMPLATE_SRC="/root/.local/share/godot/export_templates/4.3.stable"
-          TEMPLATE_DST="$HOME/.local/share/godot/export_templates/4.3.stable"
-          test -s "$TEMPLATE_SRC/android_debug.apk"
-          test -s "$TEMPLATE_SRC/android_source.zip"
-          cp -a "$TEMPLATE_SRC" "$TEMPLATE_DST"
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0" "cmdline-tools;latest"
+          mkdir -p "$HOME/.config/godot"
           keytool -genkeypair -noprompt -keystore "$HOME/debug.keystore" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
           [gd_resource type="EditorSettings" format=3]
@@ -92,48 +62,32 @@ jobs:
           export/android/debug_keystore_user = "androiddebugkey"
           export/android/debug_keystore_pass = "android"
           EOF
-          echo "Android SDK: $ANDROID_HOME"
-          echo "Java SDK: $JAVA_HOME"
-          ls -lh "$TEMPLATE_DST/android_debug.apk" "$TEMPLATE_DST/android_source.zip"
 
-      - name: Import project
+      - name: Import and check project
         shell: bash
         run: |
           set -euo pipefail
-          godot --headless --path "$PROJECT_DIR" --editor --quit
-
-      - name: Smoke test main scene
-        shell: bash
-        run: |
-          set -euo pipefail
-          LOG_FILE="$RUNNER_TEMP/godot-smoke.log"
-          godot --headless --path "$PROJECT_DIR" --quit-after 5 2>&1 | tee "$LOG_FILE"
-          if grep -E "SCRIPT ERROR:|Parse Error:|Failed to load script|ERROR:" "$LOG_FILE"; then
-            echo "Godot reported script/runtime errors."
+          godot --headless --path Godot --editor --quit
+          godot --headless --path Godot --quit-after 5 2>&1 | tee "$RUNNER_TEMP/godot-smoke.log"
+          if grep -E "SCRIPT ERROR:|Parse Error:|Failed to load script|ERROR:" "$RUNNER_TEMP/godot-smoke.log"; then
             exit 1
           fi
 
-      - name: Export Android 14 APK
+      - name: Export APK
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p build
           export GODOT_ANDROID_KEYSTORE_DEBUG_PATH="$HOME/debug.keystore"
           export GODOT_ANDROID_KEYSTORE_DEBUG_USER="androiddebugkey"
           export GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD="android"
-          godot --headless --path "$PROJECT_DIR" --verbose --export-debug "Android" "$GITHUB_WORKSPACE/build/IRAN_WAR.apk"
-
-      - name: Verify APK
-        shell: bash
-        run: |
-          set -euo pipefail
+          godot --headless --path Godot --verbose --export-debug "Android" "$GITHUB_WORKSPACE/build/IRAN_WAR.apk"
           test -s build/IRAN_WAR.apk
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose build/IRAN_WAR.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: IRAN-WAR-Android-14-APK
+          name: IRAN-WAR-Android-APK
           path: build/IRAN_WAR.apk
           if-no-files-found: error
           retention-days: 14
