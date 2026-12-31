@@ -75,46 +75,30 @@ func _build_world() -> void:
 	add_child(floor_body)
 	for i in range(8):
 		var p := Vector3(float(i % 4) * 38.0 - 57.0, 4.0, float(i / 4) * 72.0 - 36.0)
-		_add_box("Building_%d" % i, p, Vector3(12, 8, 14), Color(0.48, 0.46, 0.39))
-		_add_box("Roof_%d" % i, p + Vector3(0, 4.15, 0), Vector3(12.5, 0.3, 14.5), Color(0.34, 0.32, 0.27))
+		_add_box("Building_%d" % i, p, Vector3(12, 8, 14), [Color(0.82, 0.48, 0.28), Color(0.42, 0.64, 0.78), Color(0.76, 0.68, 0.42), Color(0.48, 0.68, 0.43)][i % 4])
+		_add_box("Roof_%d" % i, p + Vector3(0, 4.15, 0), Vector3(12.5, 0.3, 14.5), Color(0.25, 0.34, 0.42))
 	for side in [-1.0, 1.0]:
 		_add_box("Boundary_Z", Vector3(0, 5, side * 90), Vector3(180, 10, 2), Color(0.43, 0.39, 0.31))
 		_add_box("Boundary_X", Vector3(side * 90, 5, 0), Vector3(2, 10, 180), Color(0.24, 0.28, 0.27))
 	_add_box("Spawn_Pad", Vector3(0, 0.05,  -62), Vector3(24, 0.15, 18), Color(0.36, 0.34, 0.28))
 	var sun := DirectionalLight3D.new()
-	sun.name = "LateAfternoonSun"
-	sun.rotation_degrees = Vector3(-48, -25, 0)
-	sun.light_color = Color(1.0, 0.94, 0.82)
-	sun.light_energy = 1.15
+	sun.name = "BrightCartoonSun"
+	sun.rotation_degrees = Vector3(-52, -28, 0)
+	sun.light_color = Color(1.0, 0.98, 0.86)
+	sun.light_energy = 1.35
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 120.0
+	sun.directional_shadow_max_distance = 100.0
 	add_child(sun)
 	var world := WorldEnvironment.new()
 	var env := Environment.new()
-	env.background_mode = Environment.BG_SKY
-	var sky := Sky.new()
-	var sky_material := PhysicalSkyMaterial.new()
-	sky_material.energy_multiplier = 0.85
-	sky_material.ground_color = Color(0.24, 0.25, 0.22)
-	sky.sky_material = sky_material
-	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_sky_contribution = 0.75
-	env.ambient_light_energy = 0.95
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.05
-	env.glow_enabled = true
-	env.glow_intensity = 0.28
-	env.glow_strength = 0.65
-	env.glow_bloom = 0.08
-	env.adjustment_enabled = true
-	env.adjustment_brightness = 1.02
-	env.adjustment_contrast = 1.08
-	env.adjustment_saturation = 0.92
-	env.fog_enabled = true
-	env.fog_light_color = Color(0.72, 0.78, 0.84)
-	env.fog_density = 0.0008
-	env.fog_sky_affect = 0.8
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.38, 0.68, 0.92)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.78, 0.86, 1.0)
+	env.ambient_light_energy = 0.9
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	env.glow_enabled = false
+	env.fog_enabled = false
 	world.environment = env
 	add_child(world)
 
@@ -140,41 +124,33 @@ func _build_world_details() -> void:
 		_add_box("Apron_Lamp", Vector3(17.0, 3.65, float(z)), Vector3(0.65, 0.18, 0.65), Color(0.82, 0.76, 0.57))
 
 func _build_procedural_terrain() -> void:
-	var broad := FastNoiseLite.new()
-	broad.seed = 731
-	broad.frequency = 0.018
-	broad.fractal_octaves = 4
-	var detail := FastNoiseLite.new()
-	detail.seed = 1947
-	detail.frequency = 0.055
-	detail.fractal_octaves = 3
+	# Flat, colorful low-poly terrain with a subtle square tile pattern.
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var steps := 72
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 731
+	var steps := 36
 	var extent := 90.0
 	for z in range(steps):
 		for x in range(steps):
-			var x0 := -extent + float(x) * (extent * 2.0 / steps)
-			var x1 := -extent + float(x + 1) * (extent * 2.0 / steps)
-			var z0 := -extent + float(z) * (extent * 2.0 / steps)
-			var z1 := -extent + float(z + 1) * (extent * 2.0 / steps)
-			var p0 := Vector3(x0, _terrain_height(x0, z0, broad, detail), z0)
-			var p1 := Vector3(x1, _terrain_height(x1, z0, broad, detail), z0)
-			var p2 := Vector3(x0, _terrain_height(x0, z1, broad, detail), z1)
-			var p3 := Vector3(x1, _terrain_height(x1, z1, broad, detail), z1)
-			for point in [p0, p2, p1, p1, p2, p3]:
-				var slope := 1.0 - Vector3.UP.dot(_terrain_normal(point.x, point.z, broad, detail))
-				var sand_variation := clampf((broad.get_noise_2d(point.x * 0.7, point.z * 0.7) + 1.0) * 0.5, 0.0, 1.0)
-				var ground_color := Color(0.57, 0.48, 0.34).lerp(Color(0.72, 0.61, 0.43), sand_variation * 0.55)
-				if slope > 0.22:
-					ground_color = ground_color.lerp(Color(0.48, 0.41, 0.32), clampf(slope * 1.8, 0.0, 0.65))
-				st.set_color(ground_color)
+			var x0 := -extent + float(x) * 5.0
+			var x1 := x0 + 5.0
+			var z0 := -extent + float(z) * 5.0
+			var z1 := z0 + 5.0
+			var shade := rng.randf_range(-0.035, 0.035)
+			var tile := Color(0.62, 0.69, 0.43).lightened(shade)
+			if rng.randf() > 0.88:
+				tile = Color(0.67, 0.72, 0.47).lightened(shade)
+			for point in [Vector3(x0, 0.0, z0), Vector3(x0, 0.0, z1), Vector3(x1, 0.0, z0), Vector3(x1, 0.0, z0), Vector3(x0, 0.0, z1), Vector3(x1, 0.0, z1)]:
+				st.set_color(tile)
 				st.add_vertex(point)
 	st.generate_normals()
 	var terrain := MeshInstance3D.new()
+	terrain.name = "RobloxStyle_Tiled_Ground"
 	terrain.mesh = st.commit()
 	var terrain_mat := StandardMaterial3D.new()
 	terrain_mat.vertex_color_use_as_albedo = true
+	terrain_mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
 	terrain_mat.roughness = 1.0
 	terrain.material_override = terrain_mat
 	add_child(terrain)
@@ -430,8 +406,8 @@ func _build_vehicle() -> void:
 	vehicle.name = "LauncherTransport"
 	vehicle.position = Vector3(0, 0.8, -62)
 	add_child(vehicle)
-	var olive := Color(0.27, 0.32, 0.25)
-	var dark_olive := Color(0.16, 0.21, 0.17)
+	var olive := Color(0.32, 0.52, 0.29)
+	var dark_olive := Color(0.18, 0.31, 0.20)
 	var rubber := Color(0.055, 0.065, 0.06)
 	_add_vehicle_box("Armored_Chassis", Vector3(0, 0.15, 0), Vector3(5.1, 1.15, 8.8), dark_olive)
 	_add_vehicle_box("Front_Bumper", Vector3(0, -0.05, -4.55), Vector3(5.35, 0.42, 0.38), rubber)
@@ -728,10 +704,10 @@ func _add_button(parent: Control, caption: String, action: Callable) -> void:
 
 func _hud_panel_style() -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.025, 0.055, 0.06, 0.91)
-	style.border_color = Color(0.24, 0.52, 0.42, 0.9)
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(12)
+	style.bg_color = Color(0.08, 0.16, 0.22, 0.96)
+	style.border_color = Color(0.32, 0.72, 0.96, 1.0)
+	style.set_border_width_all(3)
+	style.set_corner_radius_all(4)
 	style.content_margin_left = 12
 	style.content_margin_right = 12
 	style.content_margin_top = 12
@@ -741,9 +717,9 @@ func _hud_panel_style() -> StyleBoxFlat:
 func _hud_button_style(color: Color) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = color
-	style.border_color = Color(0.22, 0.46, 0.39, 0.9)
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(8)
+	style.border_color = Color(0.55, 0.82, 1.0, 1.0)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(3)
 	style.content_margin_left = 8
 	style.content_margin_right = 8
 	return style
@@ -926,12 +902,9 @@ func _add_vehicle_box(object_name: String, at: Vector3, size: Vector3, color: Co
 func _mat(color: Color) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color
-	material.roughness = 0.84
-	material.metallic = 0.08
-	material.detail_enabled = true
-	material.detail_albedo = _get_surface_detail()
-	material.detail_uv1_scale = Vector3(5.0, 5.0, 1.0)
-	material.roughness_texture = _get_surface_detail()
+	material.roughness = 1.0
+	material.metallic = 0.0
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
 	return material
 
 func _get_surface_detail() -> Texture2D:
