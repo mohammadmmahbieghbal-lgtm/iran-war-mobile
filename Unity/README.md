@@ -1,20 +1,22 @@
-# IRAN WAR — Unity migration
+# IRAN WAR — Drone & Missile Prototype
 
-This folder starts the Unity migration while the original Godot project remains intact at the repository root.
+The Unity migration lives in this folder. The original Godot files remain at the repository root for now.
 
-## Target
-- Unity 2022.3 LTS
-- Android / ARM64
-- Mobile-first performance target: 60 FPS where device capability allows
+## Gameplay direction
+This is a remote-drone and fictional in-game missile combat game, not a soldier or gun-shooter game.
 
-## Current prototype
-The first runtime scaffold generates a simple training arena, cover blocks, directional lighting, and a first-person player at runtime. Keyboard movement is available in the Editor; touch-drag on the right side of the screen controls looking on Android.
+## Current prototype scaffold
+- Procedurally generated island and simple buildings.
+- A basic quadcopter-style drone.
+- Keyboard flight in the Unity Editor (WASD, Space/Ctrl).
+- Touch-drag on the right side rotates the drone view.
+- Press F in the Editor to launch a simple game projectile.
 
-## Next milestones
-1. Add an on-screen movement joystick and action buttons.
-2. Add weapon handling and target practice.
-3. Replace generated geometry with optimized environment assets.
-4. Add LAN multiplayer after the single-player loop is stable.
-5. Configure Android build automation after Unity license activation is available.
+## Planned next steps
+1. Add mobile flight controls and a visible launch button.
+2. Add drone camera view and target markers.
+3. Add base building and defensive structures.
+4. Add teams and LAN multiplayer (target: up to 10 players).
+5. Improve visuals and optimize for Android.
 
-The Unity Editor is required to open, inspect, and validate the project. GitHub Actions Android builds require a valid Unity license activation setup.
+Unity Editor is required to open and validate the project. Android builds through GitHub Actions require valid Unity license activation.
