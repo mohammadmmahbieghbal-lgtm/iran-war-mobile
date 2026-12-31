@@ -40,12 +40,8 @@ func _process(delta: float) -> void:
 		_set_status("DRIVER  |  %d KM/H" % roundi(abs(speed) * 3.6))
 
 func _build_world() -> void:
-	var ground := MeshInstance3D.new()
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(180, 180)
-	ground.mesh = plane
-	ground.material_override = _mat(Color(0.25, 0.29, 0.24))
-	add_child(ground)
+	_build_procedural_terrain()
+	_build_tree_scatter()
 	var floor_body := StaticBody3D.new()
 	var floor_shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
@@ -76,6 +72,116 @@ func _build_world() -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	world.environment = env
 	add_child(world)
+
+func _build_procedural_terrain() -> void:
+	var broad := FastNoiseLite.new()
+	broad.seed = 731
+	broad.frequency = 0.018
+	broad.fractal_octaves = 4
+	var detail := FastNoiseLite.new()
+	detail.seed = 1947
+	detail.frequency = 0.055
+	detail.fractal_octaves = 3
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var steps := 72
+	var extent := 90.0
+	for z in range(steps):
+		for x in range(steps):
+			var x0 := -extent + float(x) * (extent * 2.0 / steps)
+			var x1 := -extent + float(x + 1) * (extent * 2.0 / steps)
+			var z0 := -extent + float(z) * (extent * 2.0 / steps)
+			var z1 := -extent + float(z + 1) * (extent * 2.0 / steps)
+			var p0 := Vector3(x0, _terrain_height(x0, z0, broad, detail), z0)
+			var p1 := Vector3(x1, _terrain_height(x1, z0, broad, detail), z0)
+			var p2 := Vector3(x0, _terrain_height(x0, z1, broad, detail), z1)
+			var p3 := Vector3(x1, _terrain_height(x1, z1, broad, detail), z1)
+			for point in [p0, p2, p1, p1, p2, p3]:
+				var slope := 1.0 - Vector3.UP.dot(_terrain_normal(point.x, point.z, broad, detail))
+				var shade := clampf((point.y + 1.0) / 12.0, 0.0, 1.0)
+				var ground_color := Color(0.25, 0.29, 0.23).lerp(Color(0.39, 0.37, 0.30), shade)
+				if slope > 0.22:
+					ground_color = ground_color.lerp(Color(0.34, 0.33, 0.30), clampf(slope * 1.8, 0.0, 0.8))
+			st.set_color(ground_color)
+			st.add_vertex(point)
+	st.generate_normals()
+	var terrain := MeshInstance3D.new()
+	terrain.mesh = st.commit()
+	var terrain_mat := StandardMaterial3D.new()
+	terrain_mat.vertex_color_use_as_albedo = true
+	terrain_mat.roughness = 1.0
+	terrain.material_override = terrain_mat
+	add_child(terrain)
+
+func _terrain_height(x: float, z: float, broad: FastNoiseLite, detail: FastNoiseLite) -> float:
+	var distance := Vector2(x, z).length()
+	var mountain_mask := smoothstep(43.0, 86.0, distance)
+	var ridge := 1.0 - absf(broad.get_noise_2d(x, z))
+	var warped := detail.get_noise_2d(x + broad.get_noise_2d(x + 80.0, z) * 13.0, z + broad.get_noise_2d(x, z + 80.0) * 13.0)
+	return mountain_mask * (2.0 + ridge * 8.0 + warped * 2.0)
+
+func _terrain_normal(x: float, z: float, broad: FastNoiseLite, detail: FastNoiseLite) -> Vector3:
+	var e := 0.8
+	var dx := _terrain_height(x + e, z, broad, detail) - _terrain_height(x - e, z, broad, detail)
+	var dz := _terrain_height(x, z + e, broad, detail) - _terrain_height(x, z - e, broad, detail)
+	return Vector3(-dx, e * 2.0, -dz).normalized()
+
+func _build_tree_scatter() -> void:
+	var noise := FastNoiseLite.new()
+	noise.seed = 2026
+	noise.frequency = 0.035
+	var tree := ConeMesh.new()
+	tree.bottom_radius = 1.05
+	tree.top_radius = 0.08
+	tree.height = 4.8
+	var tree_mat := StandardMaterial3D.new()
+	tree_mat.albedo_color = Color(0.16, 0.23, 0.16)
+	tree_mat.roughness = 1.0
+	tree.material = tree_mat
+	var multi := MultiMesh.new()
+	multi.transform_format = MultiMesh.TRANSFORM_3D
+	multi.use_colors = true
+	multi.mesh = tree
+	var transforms: Array[Transform3D] = []
+	var colors: Array[Color] = []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 88421
+	for i in range(520):
+		var x := rng.randf_range(-84.0, 84.0)
+		var z := rng.randf_range(-84.0, 84.0)
+		var distance := Vector2(x, z).length()
+		if distance < 51.0 or distance > 87.0:
+			continue
+		if absf(x) < 17.0 and z < -48.0:
+			continue
+		if noise.get_noise_2d(x, z) < -0.25:
+			continue
+		var h := _terrain_height(x, z, _tree_broad_noise(), _tree_detail_noise())
+		var scale := rng.randf_range(0.65, 1.35)
+		var basis := Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(scale, scale, scale))
+		transforms.append(Transform3D(basis, Vector3(x, h + 2.2 * scale, z)))
+		colors.append(Color(0.75 + rng.randf() * 0.3, 0.82 + rng.randf() * 0.2, 0.72 + rng.randf() * 0.25))
+	multi.instance_count = transforms.size()
+	for i in range(transforms.size()):
+		multi.set_instance_transform(i, transforms[i])
+		multi.set_instance_color(i, colors[i])
+	var trees := MultiMeshInstance3D.new()
+	trees.multimesh = multi
+	add_child(trees)
+
+func _tree_broad_noise() -> FastNoiseLite:
+	var n := FastNoiseLite.new()
+	n.seed = 731
+	n.frequency = 0.018
+	n.fractal_octaves = 4
+	return n
+
+func _tree_detail_noise() -> FastNoiseLite:
+	var n := FastNoiseLite.new()
+	n.seed = 1947
+	n.frequency = 0.055
+	n.fractal_octaves = 3
+	return n
 
 func _build_vehicle() -> void:
 	vehicle = Node3D.new()
