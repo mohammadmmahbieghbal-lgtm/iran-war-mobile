@@ -43,6 +43,7 @@ func _process(delta: float) -> void:
 func _build_world() -> void:
 	_build_procedural_terrain()
 	_build_tree_scatter()
+	_build_cloud_layer()
 	var floor_body := StaticBody3D.new()
 	var floor_shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
@@ -204,6 +205,48 @@ func _tree_detail_noise() -> FastNoiseLite:
 	n.frequency = 0.055
 	n.fractal_octaves = 3
 	return n
+
+func _build_cloud_layer() -> void:
+	var cloud_noise := FastNoiseLite.new()
+	cloud_noise.seed = 99173
+	cloud_noise.frequency = 0.018
+	cloud_noise.fractal_octaves = 4
+	var cloud_image := Image.create(128, 128, false, Image.FORMAT_RGBA8)
+	for y in range(128):
+		for x in range(128):
+			var n := cloud_noise.get_noise_2d(float(x), float(y))
+			var density := clampf((n - 0.02) * 2.2, 0.0, 1.0)
+			cloud_image.set_pixel(x, y, Color(1.0, 1.0, 1.0, density))
+	var cloud_texture := ImageTexture.create_from_image(cloud_image)
+	var cloud_material := ShaderMaterial.new()
+	cloud_material.shader = Shader.new()
+	cloud_material.shader.code = """
+shader_type spatial;
+render_mode blend_mix, depth_draw_never, cull_disabled, unshaded;
+uniform sampler2D cloud_noise : source_color, repeat_enable, filter_linear;
+uniform vec4 cloud_tint : source_color = vec4(0.83, 0.87, 0.90, 1.0);
+uniform float cloud_opacity = 0.62;
+uniform float cloud_scale = 2.8;
+uniform float wind_speed = 0.006;
+void fragment() {
+	vec2 uv = UV * cloud_scale + vec2(TIME * wind_speed, TIME * wind_speed * 0.31);
+	float n = texture(cloud_noise, uv).r;
+	float detail = texture(cloud_noise, uv * 2.3 + vec2(0.17, 0.41)).r;
+	float d = smoothstep(0.38, 0.72, n * 0.78 + detail * 0.22);
+	ALBEDO = cloud_tint.rgb;
+	ALPHA = d * cloud_opacity;
+}
+"""
+	cloud_material.set_shader_parameter("cloud_noise", cloud_texture)
+	var cloud_mesh := PlaneMesh.new()
+	cloud_mesh.size = Vector2(260.0, 260.0)
+	var clouds := MeshInstance3D.new()
+	clouds.name = "ProceduralCloudDeck"
+	clouds.mesh = cloud_mesh
+	clouds.material_override = cloud_material
+	clouds.position = Vector3(0, 38, 0)
+	clouds.rotation_degrees.x = -90.0
+	add_child(clouds)
 
 func _build_vehicle() -> void:
 	vehicle = Node3D.new()
