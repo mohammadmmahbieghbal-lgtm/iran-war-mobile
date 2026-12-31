@@ -6,14 +6,9 @@ namespace IranWar
     {
         [SerializeField] private int hitPoints = 1;
         private Renderer targetRenderer;
-        private Color originalColor;
         private bool destroyed;
 
-        private void Awake()
-        {
-            targetRenderer = GetComponent<Renderer>();
-            if (targetRenderer != null) originalColor = targetRenderer.material.color;
-        }
+        private void Awake() { targetRenderer = GetComponent<Renderer>(); }
 
         public void Hit()
         {
@@ -23,6 +18,7 @@ namespace IranWar
             {
                 destroyed = true;
                 if (targetRenderer != null) targetRenderer.material.color = Color.gray;
+                if (MissionManager.Instance != null) MissionManager.Instance.TargetDestroyed();
                 gameObject.name = "Target_Destroyed";
                 Destroy(gameObject, 1.5f);
             }
