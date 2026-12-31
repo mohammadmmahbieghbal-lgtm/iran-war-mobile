@@ -106,7 +106,7 @@ func _build_hangar() -> void:
 
 func _make_vehicle(kind: int) -> Node3D:
 	var root := Node3D.new()
-	var body_color := [Color("#66735b"),Color("#59616a"),Color("#596b70")][kind]
+	var body_color: Color = [Color("#66735b"),Color("#59616a"),Color("#596b70")][kind]
 	var body: MeshInstance3D
 	if kind == 0:
 		body = _make_blue_sedan_body()
