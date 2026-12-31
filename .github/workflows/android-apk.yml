@@ -113,7 +113,6 @@ jobs:
         run: |
           set -euo pipefail
           test -s build/IRAN_WAR.apk
-          file build/IRAN_WAR.apk
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose build/IRAN_WAR.apk
 
       - name: Upload APK
