@@ -61,6 +61,7 @@ func _build_world() -> void:
 	_build_procedural_terrain()
 	_build_desert_props()
 	_build_hangar()
+	_build_world_details()
 	var floor_body := StaticBody3D.new()
 	var floor_shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
@@ -113,6 +114,27 @@ func _build_world() -> void:
 	env.fog_sky_affect = 0.8
 	world.environment = env
 	add_child(world)
+
+
+func _build_world_details() -> void:
+	var glass := Color(0.10, 0.17, 0.18)
+	var trim := Color(0.27, 0.29, 0.27)
+	var door := Color(0.22, 0.25, 0.23)
+	for i in range(8):
+		var p := Vector3(float(i % 4) * 38.0 - 57.0, 4.0, float(i / 4) * 72.0 - 36.0)
+		for side in [-1.0, 1.0]:
+			_add_box("Facade_Window", p + Vector3(side * 6.08, 1.0, -2.8), Vector3(0.08, 1.7, 2.5), glass)
+			_add_box("Window_Frame", p + Vector3(side * 6.14, 1.0, -2.8), Vector3(0.06, 1.9, 2.7), trim)
+		_add_box("Building_Entrance", p + Vector3(0, -1.45, -7.08), Vector3(2.4, 3.0, 0.12), door)
+		_add_box("Roof_Edge", p + Vector3(0, 4.35, 0), Vector3(12.8, 0.16, 14.8), trim)
+	for side in [-1.0, 1.0]:
+		for z in range(-72, 73, 18):
+			_add_box("Perimeter_Marker", Vector3(side * 84.0, 0.8, float(z)), Vector3(0.45, 1.6, 0.45), Color(0.72, 0.53, 0.25))
+	for z in range(-48, 25, 24):
+		_add_box("Apron_Light", Vector3(-17.0, 1.8, float(z)), Vector3(0.18, 3.6, 0.18), trim)
+		_add_box("Apron_Light", Vector3(17.0, 1.8, float(z)), Vector3(0.18, 3.6, 0.18), trim)
+		_add_box("Apron_Lamp", Vector3(-17.0, 3.65, float(z)), Vector3(0.65, 0.18, 0.65), Color(0.82, 0.76, 0.57))
+		_add_box("Apron_Lamp", Vector3(17.0, 3.65, float(z)), Vector3(0.65, 0.18, 0.65), Color(0.82, 0.76, 0.57))
 
 func _build_procedural_terrain() -> void:
 	var broad := FastNoiseLite.new()
