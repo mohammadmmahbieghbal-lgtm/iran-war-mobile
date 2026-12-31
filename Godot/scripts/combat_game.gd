@@ -17,6 +17,8 @@ var selected_sector := 0
 var ui: CanvasLayer
 var status_label: Label
 var _surface_detail: Texture2D
+var camera_shake := 0.0
+var camera_time := 0.0
 
 func _ready() -> void:
 	_build_world()
@@ -33,12 +35,18 @@ func _process(delta: float) -> void:
 	else:
 		speed = move_toward(speed, 0.0, 12.0 * delta)
 	if is_instance_valid(camera):
+		camera_time += delta
 		var offset := Vector3(0, 5.2, 7.5) if operating else Vector3(0, 7.2, 12.5)
 		var desired := vehicle.global_transform * offset
-		camera.global_position = camera.global_position.lerp(desired, delta * 4.5)
-		camera.look_at(vehicle.global_position + -vehicle.global_basis.z * (5.0 if operating else 3.0))
+		var sway := Vector3(sin(camera_time * 1.7) * 0.035, sin(camera_time * 2.4) * 0.025, 0.0) * clampf(absf(speed) / 8.0, 0.0, 1.0)
+		var shake := Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), 0.0) * camera_shake
+		camera.global_position = camera.global_position.lerp(desired + sway + shake, delta * 4.5)
+		var look_distance := 5.0 if operating else 3.0
+		var look_target := vehicle.global_position + -vehicle.global_basis.z * look_distance
+		camera.look_at(look_target + Vector3(0, sin(camera_time * 0.8) * 0.08, 0))
 		var target_fov := 62.0 + clampf(absf(speed) * 0.65, 0.0, 8.0)
 		camera.fov = lerpf(camera.fov, target_fov, delta * 2.5)
+		camera_shake = move_toward(camera_shake, 0.0, delta * 1.8)
 	if driving:
 		_set_status("DRIVER  |  %d KM/H" % roundi(abs(speed) * 3.6))
 
@@ -436,6 +444,7 @@ func _launch() -> void:
 	_set_status("LAUNCHING " + SECTOR_NAMES[selected_sector])
 
 func _impact(at: Vector3) -> void:
+	camera_shake = 0.42
 	var flash := OmniLight3D.new()
 	flash.light_color = Color(1.0, 0.42, 0.12)
 	flash.light_energy = 4.5
