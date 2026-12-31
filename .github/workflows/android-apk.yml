@@ -106,7 +106,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          godot --headless --path "$PROJECT_DIR" --quit-after 5
+          LOG_FILE="$RUNNER_TEMP/godot-smoke.log"
+          godot --headless --path "$PROJECT_DIR" --quit-after 5 2>&1 | tee "$LOG_FILE"
+          if grep -E "SCRIPT ERROR:|Parse Error:|Failed to load script|ERROR:" "$LOG_FILE"; then
+            echo "Godot reported script/runtime errors."
+            exit 1
+          fi
 
       - name: Export Android 14 APK
         shell: bash
