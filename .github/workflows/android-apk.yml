@@ -44,23 +44,13 @@ jobs:
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           godot --version
           echo "Godot project found at $PROJECT_DIR"
-          # Godot 4.3 requires ETC2/ASTC import for Android export.
-          # The setting must be placed inside the [rendering] section.
-          python3 - "$PROJECT_DIR/project.godot" <<'PY'
-          import pathlib, re, sys
-          path = pathlib.Path(sys.argv[1])
-          data = path.read_text()
-          data = re.sub(r'(?m)^textures/vram_compression/import_etc2_astc=.*\n?', '', data)
-          data = re.sub(r'(?m)^rendering/textures/vram_compression/import_etc2_astc=.*\n?', '', data)
-          setting = "textures/vram_compression/import_etc2_astc=true"
-          match = re.search(r'(?m)^\[rendering\]\s*$', data)
-          if match:
-              pos = match.end()
-              data = data[:pos] + "\n" + setting + data[pos:]
-          else:
-              data += "\n[rendering]\n" + setting + "\n"
-          path.write_text(data)
-          PY
+          # Enable ETC2/ASTC import without requiring Python in the build container.
+          sed -i '/^textures\/vram_compression\/import_etc2_astc=/d; /^rendering\/textures\/vram_compression\/import_etc2_astc=/d' "$PROJECT_DIR/project.godot"
+          if grep -q '^\[rendering\]' "$PROJECT_DIR/project.godot"; then
+            sed -i '/^\[rendering\]/a textures/vram_compression/import_etc2_astc=true' "$PROJECT_DIR/project.godot"
+          else
+            printf '\n[rendering]\ntextures/vram_compression/import_etc2_astc=true\n' >> "$PROJECT_DIR/project.godot"
+          fi
           grep -A2 '^\[rendering\]' "$PROJECT_DIR/project.godot"
 
       - name: Configure Android 14 export tools
