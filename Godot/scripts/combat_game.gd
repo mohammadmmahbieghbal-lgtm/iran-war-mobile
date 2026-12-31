@@ -52,10 +52,7 @@ func _process(delta: float) -> void:
 
 func _build_world() -> void:
 	_build_procedural_terrain()
-	_build_tree_scatter()
-	_build_environment_details()
-	_build_cloud_layer()
-	_build_water_surface()
+	_build_desert_props()
 	var floor_body := StaticBody3D.new()
 	var floor_shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
@@ -66,17 +63,17 @@ func _build_world() -> void:
 	add_child(floor_body)
 	for i in range(8):
 		var p := Vector3(float(i % 4) * 38.0 - 57.0, 4.0, float(i / 4) * 72.0 - 36.0)
-		_add_box("Building_%d" % i, p, Vector3(12, 8, 14), Color(0.31, 0.34, 0.32))
-		_add_box("Roof_%d" % i, p + Vector3(0, 4.15, 0), Vector3(12.5, 0.3, 14.5), Color(0.2, 0.23, 0.22))
+		_add_box("Building_%d" % i, p, Vector3(12, 8, 14), Color(0.48, 0.46, 0.39))
+		_add_box("Roof_%d" % i, p + Vector3(0, 4.15, 0), Vector3(12.5, 0.3, 14.5), Color(0.34, 0.32, 0.27))
 	for side in [-1.0, 1.0]:
-		_add_box("Boundary_Z", Vector3(0, 5, side * 90), Vector3(180, 10, 2), Color(0.24, 0.28, 0.27))
+		_add_box("Boundary_Z", Vector3(0, 5, side * 90), Vector3(180, 10, 2), Color(0.43, 0.39, 0.31))
 		_add_box("Boundary_X", Vector3(side * 90, 5, 0), Vector3(2, 10, 180), Color(0.24, 0.28, 0.27))
-	_add_box("Spawn_Pad", Vector3(0, 0.05,  -62), Vector3(24, 0.15, 18), Color(0.18, 0.25, 0.26))
+	_add_box("Spawn_Pad", Vector3(0, 0.05,  -62), Vector3(24, 0.15, 18), Color(0.36, 0.34, 0.28))
 	var sun := DirectionalLight3D.new()
 	sun.name = "LateAfternoonSun"
-	sun.rotation_degrees = Vector3(-24, -32, 0)
-	sun.light_color = Color(1.0, 0.82, 0.65)
-	sun.light_energy = 1.35
+	sun.rotation_degrees = Vector3(-48, -25, 0)
+	sun.light_color = Color(1.0, 0.94, 0.82)
+	sun.light_energy = 1.15
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 120.0
 	add_child(sun)
@@ -91,7 +88,7 @@ func _build_world() -> void:
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_sky_contribution = 0.75
-	env.ambient_light_energy = 0.8
+	env.ambient_light_energy = 0.95
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 1.05
 	env.glow_enabled = true
@@ -103,8 +100,8 @@ func _build_world() -> void:
 	env.adjustment_contrast = 1.08
 	env.adjustment_saturation = 0.92
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.68, 0.72, 0.73)
-	env.fog_density = 0.0018
+	env.fog_light_color = Color(0.72, 0.78, 0.84)
+	env.fog_density = 0.0008
 	env.fog_sky_affect = 0.8
 	world.environment = env
 	add_child(world)
@@ -134,10 +131,10 @@ func _build_procedural_terrain() -> void:
 			var p3 := Vector3(x1, _terrain_height(x1, z1, broad, detail), z1)
 			for point in [p0, p2, p1, p1, p2, p3]:
 				var slope := 1.0 - Vector3.UP.dot(_terrain_normal(point.x, point.z, broad, detail))
-				var shade := clampf((point.y + 1.0) / 12.0, 0.0, 1.0)
-				var ground_color := Color(0.25, 0.29, 0.23).lerp(Color(0.39, 0.37, 0.30), shade)
+				var sand_variation := clampf((broad.get_noise_2d(point.x * 0.7, point.z * 0.7) + 1.0) * 0.5, 0.0, 1.0)
+				var ground_color := Color(0.57, 0.48, 0.34).lerp(Color(0.72, 0.61, 0.43), sand_variation * 0.55)
 				if slope > 0.22:
-					ground_color = ground_color.lerp(Color(0.34, 0.33, 0.30), clampf(slope * 1.8, 0.0, 0.8))
+					ground_color = ground_color.lerp(Color(0.48, 0.41, 0.32), clampf(slope * 1.8, 0.0, 0.65))
 				st.set_color(ground_color)
 				st.add_vertex(point)
 	st.generate_normals()
@@ -150,11 +147,9 @@ func _build_procedural_terrain() -> void:
 	add_child(terrain)
 
 func _terrain_height(x: float, z: float, broad: FastNoiseLite, detail: FastNoiseLite) -> float:
-	var distance := Vector2(x, z).length()
-	var mountain_mask := _smooth_range(43.0, 86.0, distance)
-	var ridge := 1.0 - absf(broad.get_noise_2d(x, z))
-	var warped := detail.get_noise_2d(x + broad.get_noise_2d(x + 80.0, z) * 13.0, z + broad.get_noise_2d(x, z + 80.0) * 13.0)
-	return mountain_mask * (2.0 + ridge * 8.0 + warped * 2.0)
+	var broad_dune := broad.get_noise_2d(x, z) * 1.1
+	var fine_sand := detail.get_noise_2d(x, z) * 0.22
+	return broad_dune + fine_sand
 
 func _smooth_range(edge0: float, edge1: float, value: float) -> float:
 	var t := clampf((value - edge0) / (edge1 - edge0), 0.0, 1.0)
@@ -165,6 +160,28 @@ func _terrain_normal(x: float, z: float, broad: FastNoiseLite, detail: FastNoise
 	var dx := _terrain_height(x + e, z, broad, detail) - _terrain_height(x - e, z, broad, detail)
 	var dz := _terrain_height(x, z + e, broad, detail) - _terrain_height(x, z - e, broad, detail)
 	return Vector3(-dx, e * 2.0, -dz).normalized()
+
+ 
+func _build_desert_props() -> void:
+	var concrete := Color(0.42, 0.43, 0.41)
+	_add_box("Launcher_Test_Apron", Vector3(0, 0.04, -58), Vector3(34, 0.18, 28), concrete)
+	_add_box("Service_Road", Vector3(0, 0.025, -18), Vector3(9, 0.05, 78), Color(0.28, 0.28, 0.25))
+	for z in range(-48, 20, 14):
+		_add_box("Road_Dash", Vector3(0, 0.06, float(z)), Vector3(0.18, 0.025, 5.0), Color(0.78, 0.72, 0.57))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 45021
+	for i in range(38):
+		var x := rng.randf_range(-82.0, 82.0)
+		var z := rng.randf_range(-82.0, 82.0)
+		if absf(x) < 23.0 and z < -43.0:
+			continue
+		var size := rng.randf_range(1.2, 4.2)
+		var rock_color := Color(0.43, 0.37, 0.29).lerp(Color(0.61, 0.51, 0.38), rng.randf())
+		_add_box("Desert_Rock", Vector3(x, size * 0.34, z), Vector3(size * 1.8, size * 0.75, size * 1.35), rock_color)
+	for i in range(4):
+		var x := -30.0 + float(i) * 20.0
+		_add_box("Service_Hangar", Vector3(x, 3.0, 32.0), Vector3(13, 6, 10), Color(0.48, 0.48, 0.44))
+		_add_box("Hangar_Door", Vector3(x, 2.0, 26.85), Vector3(7, 4, 0.12), Color(0.19, 0.22, 0.22))
 
 func _build_tree_scatter() -> void:
 	var noise := FastNoiseLite.new()
