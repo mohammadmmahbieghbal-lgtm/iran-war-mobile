@@ -85,7 +85,6 @@ func _build_world() -> void:
 	var sky := Sky.new()
 	var sky_material := PhysicalSkyMaterial.new()
 	sky_material.energy_multiplier = 0.85
-	sky_material.sun_angle_max = 18.0
 	sky_material.ground_color = Color(0.24, 0.25, 0.22)
 	sky.sky_material = sky_material
 	env.sky = sky
