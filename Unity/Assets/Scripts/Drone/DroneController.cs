@@ -5,58 +5,93 @@ namespace IranWar
     public sealed class DroneController : MonoBehaviour
     {
         [SerializeField] private float moveSpeed = 13f;
-        [SerializeField] private float turnSpeed = 65f;
+        [SerializeField] private float turnSpeed = 90f;
+        [SerializeField] private float lookSensitivity = 0.12f;
         [SerializeField] private float missileCooldown = 1.5f;
         private float nextMissileTime;
-        private int lookFinger = -1;
-        private Vector2 lookDelta;
-        private float pitch;
+        private int moveFinger = -1, lookFinger = -1;
+        private Vector2 moveInput, lookDelta;
+        private float liftInput, pitch;
+        private Camera droneCamera;
+
+        private void Awake() { droneCamera = GetComponentInChildren<Camera>(); }
 
         private void Update()
         {
-            ReadTouch();
-            float forward = Input.GetAxisRaw("Vertical");
-            float sideways = Input.GetAxisRaw("Horizontal");
-            float lift = 0f;
-
+            ReadTouchInput();
+            float forward = Mathf.Abs(moveInput.y) > .01f ? moveInput.y : Input.GetAxisRaw("Vertical");
+            float sideways = Mathf.Abs(moveInput.x) > .01f ? moveInput.x : Input.GetAxisRaw("Horizontal");
+            float lift = liftInput;
             if (Input.GetKey(KeyCode.Space)) lift = 1f;
             if (Input.GetKey(KeyCode.LeftControl)) lift = -1f;
-
             transform.Translate(new Vector3(sideways, lift, forward) * moveSpeed * Time.deltaTime, Space.Self);
-            transform.Rotate(Vector3.up, lookDelta.x * 0.12f + Input.GetAxis("Mouse X") * turnSpeed * Time.deltaTime);
-            pitch = Mathf.Clamp(pitch - lookDelta.y * 0.12f, -35f, 35f);
+            transform.Rotate(Vector3.up, lookDelta.x * lookSensitivity + Input.GetAxis("Mouse X") * turnSpeed * Time.deltaTime);
+            pitch = Mathf.Clamp(pitch - lookDelta.y * lookSensitivity, -45f, 45f);
             transform.localRotation = Quaternion.Euler(pitch, transform.localEulerAngles.y, -sideways * 8f);
             lookDelta = Vector2.zero;
-
             if (Input.GetKeyDown(KeyCode.F)) LaunchMissile();
         }
 
-        private void ReadTouch()
+        private void ReadTouchInput()
         {
             for (int i = 0; i < Input.touchCount; i++)
             {
                 Touch t = Input.GetTouch(i);
-                if (t.position.x < Screen.width * 0.38f) continue;
-                if (t.phase == TouchPhase.Began && lookFinger == -1) lookFinger = t.fingerId;
-                if (t.fingerId != lookFinger) continue;
-                if (t.phase == TouchPhase.Moved) lookDelta += t.deltaPosition;
-                if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled) lookFinger = -1;
+                if (t.position.x < Screen.width * .42f)
+                {
+                    if (t.phase == TouchPhase.Began && moveFinger == -1) moveFinger = t.fingerId;
+                    if (t.fingerId == moveFinger)
+                    {
+                        Vector2 center = new Vector2(Screen.width * .19f, Screen.height * .18f);
+                        moveInput = Vector2.ClampMagnitude((t.position - center) / (Screen.height * .12f), 1f);
+                        if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled)
+                        { moveFinger = -1; moveInput = Vector2.zero; }
+                    }
+                }
+                else
+                {
+                    if (t.phase == TouchPhase.Began && lookFinger == -1) lookFinger = t.fingerId;
+                    if (t.fingerId == lookFinger)
+                    {
+                        if (t.phase == TouchPhase.Moved) lookDelta += t.deltaPosition;
+                        if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled) lookFinger = -1;
+                    }
+                }
             }
         }
+
+        public void SetLift(float value) { liftInput = Mathf.Clamp(value, -1f, 1f); }
 
         public void LaunchMissile()
         {
             if (Time.time < nextMissileTime) return;
             nextMissileTime = Time.time + missileCooldown;
-
+            Vector3 direction = droneCamera != null ? droneCamera.transform.forward : transform.forward;
+            Vector3 origin = droneCamera != null ? droneCamera.transform.position + direction * 1.5f : transform.position + direction * 2f;
             var missile = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             missile.name = "Game_Missile";
-            missile.transform.position = transform.position + transform.forward * 2f;
-            missile.transform.localScale = Vector3.one * 0.35f;
+            missile.transform.position = origin;
+            missile.transform.localScale = Vector3.one * .35f;
             var rb = missile.AddComponent<Rigidbody>();
             rb.useGravity = false;
-            rb.velocity = transform.forward * 32f;
+            rb.velocity = direction * 32f;
             Destroy(missile, 5f);
+        }
+
+        private void OnGUI()
+        {
+            if (Screen.width < Screen.height) return;
+            float s = Mathf.Clamp(Screen.height / 720f, .75f, 1.5f);
+            GUI.skin.button.fontSize = Mathf.RoundToInt(22 * s);
+            GUI.skin.box.fontSize = Mathf.RoundToInt(16 * s);
+            float x = Screen.width * .19f, y = Screen.height * .18f, radius = Screen.height * .12f;
+            GUI.Box(new Rect(x - radius, y - radius, radius * 2, radius * 2), "MOVE");
+            float bx = Screen.width - 155 * s, bw = 125 * s, bh = 55 * s;
+            if (GUI.RepeatButton(new Rect(bx, Screen.height - 190 * s, bw, bh), "UP")) SetLift(1f);
+            else if (GUI.RepeatButton(new Rect(bx, Screen.height - 125 * s, bw, bh), "DOWN")) SetLift(-1f);
+            else SetLift(0f);
+            if (GUI.Button(new Rect(bx, Screen.height - 65 * s, bw, bh), "MISSILE")) LaunchMissile();
+            GUI.Label(new Rect(18, 12, 360, 35), "DRONE CONTROL  |  RIGHT SIDE: LOOK");
         }
     }
 }
