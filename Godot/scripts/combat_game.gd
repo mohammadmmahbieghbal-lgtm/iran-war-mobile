@@ -16,6 +16,7 @@ var steering := 0.0
 var selected_sector := 0
 var ui: CanvasLayer
 var status_label: Label
+var _surface_detail: Texture2D
 
 func _ready() -> void:
 	_build_world()
@@ -344,5 +345,26 @@ func _add_vehicle_box(object_name: String, at: Vector3, size: Vector3, color: Co
 func _mat(color: Color) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color
-	material.roughness = 0.88
+	material.roughness = 0.84
+	material.metallic = 0.08
+	material.detail_enabled = true
+	material.detail_albedo = _get_surface_detail()
+	material.detail_blend_mode = BaseMaterial3D.DETAIL_BLEND_MODE_MUL
+	material.detail_uv1_scale = Vector3(5.0, 5.0, 1.0)
+	material.roughness_texture = _get_surface_detail()
 	return material
+
+func _get_surface_detail() -> Texture2D:
+	if _surface_detail != null:
+		return _surface_detail
+	var noise := FastNoiseLite.new()
+	noise.seed = 61423
+	noise.frequency = 0.09
+	noise.fractal_octaves = 4
+	var image := Image.create(128, 128, false, Image.FORMAT_RGBA8)
+	for y in range(128):
+		for x in range(128):
+			var value := clampf(0.72 + noise.get_noise_2d(float(x), float(y)) * 0.25, 0.0, 1.0)
+			image.set_pixel(x, y, Color(value, value, value, 1.0))
+	_surface_detail = ImageTexture.create_from_image(image)
+	return _surface_detail
