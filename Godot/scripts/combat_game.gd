@@ -53,6 +53,7 @@ func _process(delta: float) -> void:
 func _build_world() -> void:
 	_build_procedural_terrain()
 	_build_desert_props()
+	_build_hangar()
 	var floor_body := StaticBody3D.new()
 	var floor_shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
@@ -394,33 +395,69 @@ void fragment() {
 
 func _build_vehicle() -> void:
 	vehicle = Node3D.new()
+	vehicle.name = "LauncherTransport"
 	vehicle.position = Vector3(0, 0.8, -62)
 	add_child(vehicle)
-	_add_vehicle_box("Chassis", Vector3(0, 0, 0), Vector3(5, 1.2, 8), Color(0.19, 0.24, 0.2))
-	_add_vehicle_box("Cabin", Vector3(0, 1.25, -2.1), Vector3(3.4, 2.4, 2.2), Color(0.25, 0.3, 0.25))
-	_add_vehicle_box("Rack", Vector3(0, 2.2, 1.8), Vector3(2.8, 1.2, 3.8), Color(0.16, 0.2, 0.17))
-	for i in range(4):
+	var olive := Color(0.27, 0.32, 0.25)
+	var dark_olive := Color(0.16, 0.21, 0.17)
+	var rubber := Color(0.055, 0.065, 0.06)
+	_add_vehicle_box("Armored_Chassis", Vector3(0, 0.15, 0), Vector3(5.1, 1.15, 8.8), dark_olive)
+	_add_vehicle_box("Front_Bumper", Vector3(0, -0.05, -4.55), Vector3(5.35, 0.42, 0.38), rubber)
+	_add_vehicle_box("Front_Grille", Vector3(0, 0.55, -4.47), Vector3(1.65, 0.72, 0.12), rubber)
+	_add_vehicle_box("Cabin_Lower", Vector3(0, 1.0, -2.55), Vector3(3.65, 1.25, 2.7), olive)
+	_add_vehicle_box("Cabin_Roof", Vector3(0, 2.05, -2.55), Vector3(3.8, 0.22, 2.85), dark_olive)
+	for side in [-1.0, 1.0]:
+		_add_vehicle_box("Cabin_Window", Vector3(side * 1.84, 1.65, -2.75), Vector3(0.07, 0.72, 1.05), Color(0.12, 0.19, 0.2))
+		_add_vehicle_box("Side_Armor", Vector3(side * 2.48, 0.45, 0.1), Vector3(0.18, 0.65, 5.5), olive)
+	for i in range(6):
 		var wheel := MeshInstance3D.new()
 		var cylinder := CylinderMesh.new()
-		cylinder.top_radius = 0.65
-		cylinder.bottom_radius = 0.65
-		cylinder.height = 0.5
+		cylinder.top_radius = 0.67
+		cylinder.bottom_radius = 0.67
+		cylinder.height = 0.48
 		wheel.mesh = cylinder
-		wheel.material_override = _mat(Color(0.07, 0.08, 0.075))
-		wheel.position = Vector3(-2.55 if i % 2 == 0 else 2.55, -0.25, -2.5 if i < 2 else 2.5)
+		wheel.material_override = _mat(rubber)
+		wheel.position = Vector3(-2.58 if i % 2 == 0 else 2.58, -0.32, -3.15 + float(i / 2) * 1.55)
 		wheel.rotation_degrees.z = 90
 		vehicle.add_child(wheel)
-	for i in range(4):
-		var tube := MeshInstance3D.new()
-		var cylinder := CylinderMesh.new()
-		cylinder.top_radius = 0.24
-		cylinder.bottom_radius = 0.24
-		cylinder.height = 3.2
-		tube.mesh = cylinder
-		tube.material_override = _mat(Color(0.12, 0.15, 0.13))
-		tube.position = Vector3(-0.72 if i % 2 == 0 else 0.72, 3.0, 1.2 + float(i / 2) * 1.2)
-		tube.rotation_degrees.x = 90
-		vehicle.add_child(tube)
+		var hub := MeshInstance3D.new()
+		var hub_mesh := CylinderMesh.new()
+		hub_mesh.top_radius = 0.25
+		hub_mesh.bottom_radius = 0.25
+		hub_mesh.height = 0.5
+		hub.mesh = hub_mesh
+		hub.material_override = _mat(Color(0.35, 0.37, 0.32))
+		hub.position = wheel.position
+		hub.rotation_degrees.z = 90
+		vehicle.add_child(hub)
+	_add_vehicle_box("Launcher_Base", Vector3(0, 1.35, 1.8), Vector3(3.35, 0.65, 4.6), dark_olive)
+	_add_vehicle_box("Launcher_Shield", Vector3(0, 2.05, 1.8), Vector3(3.0, 0.35, 3.9), olive)
+	for row in range(2):
+		for col in range(3):
+			var tube := MeshInstance3D.new()
+			var tube_mesh := CylinderMesh.new()
+			tube_mesh.top_radius = 0.43
+			tube_mesh.bottom_radius = 0.43
+			tube_mesh.height = 3.0
+			tube.mesh = tube_mesh
+			tube.material_override = _mat(Color(0.12, 0.15, 0.13))
+			tube.position = Vector3(-0.92 + float(col) * 0.92, 2.55 + float(row) * 0.9, 1.65 + float(row) * 0.12)
+			tube.rotation_degrees.x = 90
+			vehicle.add_child(tube)
+	_add_vehicle_box("Rear_Lights", Vector3(0, 0.62, 4.48), Vector3(2.4, 0.25, 0.12), Color(0.55, 0.12, 0.08))
+
+func _build_hangar() -> void:
+	var hangar_center := Vector3(0, 0, -78)
+	var wall := Color(0.43, 0.45, 0.41)
+	var trim := Color(0.20, 0.25, 0.23)
+	_add_box("Hangar_Left_Wall", hangar_center + Vector3(-15, 5, 0), Vector3(0.8, 10, 30), wall)
+	_add_box("Hangar_Right_Wall", hangar_center + Vector3(15, 5, 0), Vector3(0.8, 10, 30), wall)
+	_add_box("Hangar_Back_Wall", hangar_center + Vector3(0, 5, 15), Vector3(30, 10, 0.8), wall)
+	_add_box("Hangar_Roof", hangar_center + Vector3(0, 10, 0), Vector3(31, 0.7, 31), trim)
+	_add_box("Hangar_Floor", hangar_center + Vector3(0, 0.08, 0), Vector3(29, 0.16, 29), Color(0.31, 0.33, 0.31))
+	for side in [-1.0, 1.0]:
+		_add_box("Hangar_Beam", hangar_center + Vector3(side * 13.8, 5, -10), Vector3(0.6, 10, 0.6), trim)
+	_add_box("Hangar_Sign", hangar_center + Vector3(0, 8.2, -14.45), Vector3(9, 1.2, 0.25), Color(0.12, 0.19, 0.17))
 
 func _build_camera() -> void:
 	camera = Camera3D.new()
