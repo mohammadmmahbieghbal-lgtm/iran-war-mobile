@@ -69,7 +69,9 @@ namespace IranWar
                 rotor.transform.localScale = new Vector3(0.55f, 0.04f, 0.55f);
                 rotor.GetComponent<Renderer>().material = MakeMaterial(new Color(0.08f, 0.08f, 0.08f));
             }
-            drone.AddComponent<DroneController>();
+            var controller = drone.AddComponent<DroneController>();
+            var selectionUi = new GameObject("Drone_Selection_UI").AddComponent<DroneSelectionUI>();
+            selectionUi.Initialize(controller);
             var cameraObject = new GameObject("DroneCamera");
             cameraObject.transform.SetParent(drone.transform);
             cameraObject.transform.localPosition = new Vector3(0, 3.5f, -8f);
