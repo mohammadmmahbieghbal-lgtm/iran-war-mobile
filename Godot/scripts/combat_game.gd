@@ -1,986 +1,633 @@
+class_name BallisticWarfareFinal
 extends Node3D
 
-const SECTORS := [
-	Vector3(-55, 1, 42), Vector3(0, 1, 48), Vector3(55, 1, 42),
-	Vector3(-55, 1, -5), Vector3(55, 1, -5)
-]
-const SECTOR_NAMES := ["SECTOR A", "SECTOR B", "SECTOR C", "SECTOR D", "SECTOR E"]
+signal phase_changed(new_phase: String)
+signal comms_updated(latency_sec: float, signal_quality: float)
+signal missile_launched(target_pos: Vector3, ammo_left: int)
+signal blast_visualized(world_pos: Vector3, radius: float)
 
-var vehicle: Node3D
-var camera: Camera3D
-var driving := false
-var operating := false
-var speed := 0.0
-var throttle := 0.0
-var steering := 0.0
-var selected_sector := 0
-var ui: CanvasLayer
-var status_label: Label
-var _surface_detail: Texture2D
-var camera_shake := 0.0
-var camera_time := 0.0
-var selection_menu: PanelContainer
-var vehicle_choice: OptionButton
-var payload_choice: OptionButton
-var drive_controls: HBoxContainer
-var operator_panel: PanelContainer
-var tactical_map_panel: PanelContainer
-var tactical_map_status: Label
+@export_group("Environment")
+@export var wind_vector := Vector3(1.8, 0.0, -0.9)
+@export var speed_of_sound: float = 343.0
+@export var comms_latency_sec: float = 0.25
+@export_group("Gameplay")
+@export var boost_duration: float = 2.6
+@export var boost_accel: float = 52.0
+@export var max_missile_speed: float = 210.0
+@export var cluster_split_altitude: float = 95.0
+@export var enable_enemy_sam: bool = true
+@export var interceptor_speed: float = 245.0
+@export var intercept_kill_radius: float = 14.0
+@export var sam_cooldown: float = 2.3
+
+enum Phase { MOVE, DEPLOY, READY, FIRING, RELOCATE }
+enum Warhead { HE, CLUSTER }
+enum CamMode { DRIVER, OPERATOR, MISSILE }
+
+const PRESETS := [
+	{"name":"TACTICAL-FAST","ammo":6,"move":20.0,"deploy":1.1,"cluster":5,"spread":36.0},
+	{"name":"HEAVY-CLUSTER","ammo":8,"move":13.0,"deploy":1.8,"cluster":9,"spread":56.0},
+	{"name":"STRIKE-SALVO","ammo":10,"move":16.0,"deploy":1.4,"cluster":7,"spread":44.0}
+]
+
+var preset_index := 0
+var max_ammo := 6
+var ammo_count := 6
+var salvo_count := 2
+var fuel_percent := 100.0
+var move_speed := 20.0
+var deploy_duration := 1.1
+var active_cluster_count := 5
+var active_cluster_spread := 36.0
+var phase: Phase = Phase.MOVE
+var warhead: Warhead = Warhead.CLUSTER
+var cam_mode: CamMode = CamMode.DRIVER
+var has_lock := true
+var locked_target := Vector3(0,0,-320)
+var score := 0
+var intercepted_count := 0
+var hit_marker_timer := 0.0
+var signal_quality := 1.0
+var _phase_timer := 0.0
+var _camera_shake := 0.0
+var _drive_input := Vector2.ZERO
+var _command_queue: Array[Dictionary] = []
+var _buildings: Array[Dictionary] = []
+var _sam_sites: Array[Dictionary] = []
+var _active_missiles: Array[Dictionary] = []
+var _interceptors: Array[Dictionary] = []
+var _active_blasts: Array[Dictionary] = []
+var _shockwaves: Array[Dictionary] = []
+var _debris: Array[Dictionary] = []
+var _pending_acoustics: Array[Dictionary] = []
+
+var _camera: Camera3D
+var _sun: DirectionalLight3D
+var _launcher_root: Node3D
+var _launcher_pod: Node3D
+var _stabilizer_legs: Array[MeshInstance3D] = []
+var _target_marker: MeshInstance3D
+var _target_ring: MeshInstance3D
+var _synth_player: AudioStreamPlayer
+var _hud_layer: CanvasLayer
+var _status_label: Label
+var _telemetry_label: Label
+var _eta_label: Label
+var _hit_marker: Label
+var _cam_btn: Button
+var _deploy_btn: Button
+var _warhead_btn: Button
+var _salvo_btn: Button
+var _fire_btn: Button
+var _hangar_btn: Button
+var _rearm_btn: Button
+var _thermal_overlay: ColorRect
+var _crosshair: Control
+var _radar_canvas: Control
+
+var _mat_smoke: StandardMaterial3D
+var _mat_flame: StandardMaterial3D
+var _mat_flash: StandardMaterial3D
+var _mat_sam_tracer: StandardMaterial3D
+var _mat_shockwave: StandardMaterial3D
+var _mat_debris: StandardMaterial3D
+var _mesh_sphere: SphereMesh
+var _mesh_box: BoxMesh
+var _mesh_torus: TorusMesh
 
 func _ready() -> void:
-	_build_world()
-	_build_vehicle()
-	_build_camera()
-	_build_ui()
-	_set_status("LAUNCHER SYSTEM")
-	_update_seat_ui()
+	randomize()
+	_apply_preset(0, false)
+	_create_shared_assets()
+	_setup_environment()
+	_setup_terrain_and_destructible_bases()
+	_setup_sam_batteries()
+	_setup_launcher()
+	_setup_target_marker()
+	_setup_camera_and_synth_audio()
+	_setup_mobile_hud()
+	_emit_state_signals()
+	_update_ui()
 
 func _process(delta: float) -> void:
-	if driving:
-		speed = move_toward(speed, throttle * 11.0, 7.0 * delta)
-		vehicle.rotate_y(-steering * 1.15 * delta * clamp(abs(speed) / 3.0, 0.0, 1.0))
-		vehicle.global_position += -vehicle.global_basis.z * speed * delta
-	else:
-		speed = move_toward(speed, 0.0, 12.0 * delta)
-	if is_instance_valid(camera) and is_instance_valid(vehicle):
-		camera_time += delta
-		var vehicle_transform := vehicle.global_transform
-		var offset := Vector3(0, 1.72, -3.05) if driving else (Vector3(0, 5.2, 7.5) if operating else Vector3(0, 7.2, 12.5))
-		var desired := vehicle_transform * offset
-		var sway := Vector3(sin(camera_time * 1.7) * 0.035, sin(camera_time * 2.4) * 0.025, 0.0) * clampf(absf(speed) / 8.0, 0.0, 1.0)
-		var shake := Vector3.ZERO
-		if camera_shake > 0.001:
-			shake = Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), 0.0) * camera_shake
-			camera_shake = move_toward(camera_shake, 0.0, delta * 1.8)
-		camera.global_position = camera.global_position.lerp(desired + sway + shake, delta * (8.0 if driving else 4.5))
-		var look_target := vehicle_transform * (Vector3(0, 1.72, -22.0) if driving else Vector3(0, 1.5, -5.0 if operating else -3.0))
-		camera.look_at(look_target + Vector3(0, sin(camera_time * 0.8) * 0.035, 0))
-		var target_fov := (76.0 if driving else 62.0) + clampf(absf(speed) * 0.45, 0.0, 6.0)
-		camera.fov = lerpf(camera.fov, target_fov, delta * 2.5)
-	if driving:
-		_set_status("DRIVER  |  %d KM/H" % roundi(abs(speed) * 3.6))
+	_drain_commands()
+	_handle_keyboard_input()
+	_update_launcher_movement(delta)
+	_update_phase(delta)
+	_update_comms()
+	_update_sam_batteries(delta)
+	_update_missiles(delta)
+	_update_interceptors(delta)
+	_update_blasts(delta)
+	_update_shockwaves(delta)
+	_update_debris(delta)
+	_update_acoustics()
+	_update_camera(delta)
+	_update_target_visuals(delta)
+	_update_ui()
+	if _radar_canvas != null:
+		_radar_canvas.queue_redraw()
 
-func _build_world() -> void:
-	_build_procedural_terrain()
-	_build_desert_props()
-	_build_hangar()
-	_build_world_details()
-	_build_tree_scatter()
-	_build_environment_details()
-	_build_water_surface()
-	_build_cloud_layer()
-	var floor_body := StaticBody3D.new()
-	var floor_shape := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	box.size = Vector3(180, 1, 180)
-	floor_shape.shape = box
-	floor_shape.position.y = -0.55
-	floor_body.add_child(floor_shape)
-	add_child(floor_body)
-	for i in range(8):
-		var p := Vector3(float(i % 4) * 38.0 - 57.0, 4.0, float(i / 4) * 72.0 - 36.0)
-		_add_box("Building_%d" % i, p, Vector3(12, 8, 14), Color(0.48, 0.46, 0.39))
-		_add_box("Roof_%d" % i, p + Vector3(0, 4.15, 0), Vector3(12.5, 0.3, 14.5), Color(0.34, 0.32, 0.27))
-	for side in [-1.0, 1.0]:
-		_add_box("Boundary_Z", Vector3(0, 5, side * 90), Vector3(180, 10, 2), Color(0.43, 0.39, 0.31))
-		_add_box("Boundary_X", Vector3(side * 90, 5, 0), Vector3(2, 10, 180), Color(0.24, 0.28, 0.27))
-	_add_box("Spawn_Pad", Vector3(0, 0.05,  -62), Vector3(24, 0.15, 18), Color(0.36, 0.34, 0.28))
-	var sun := DirectionalLight3D.new()
-	sun.name = "LateAfternoonSun"
-	sun.rotation_degrees = Vector3(-48, -25, 0)
-	sun.light_color = Color(1.0, 0.94, 0.82)
-	sun.light_energy = 1.15
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 120.0
-	add_child(sun)
-	var world := WorldEnvironment.new()
+func queue_command(cmd: String, payload: Dictionary = {}) -> void:
+	_command_queue.append({"due":Time.get_ticks_msec()/1000.0 + maxf(0.0,comms_latency_sec),"cmd":cmd,"payload":payload})
+
+func get_telemetry() -> Dictionary:
+	return {"phase":Phase.keys()[phase],"warhead":Warhead.keys()[warhead],"camera_mode":CamMode.keys()[cam_mode],"preset":str(PRESETS[preset_index]["name"]),"ammo":ammo_count,"max_ammo":max_ammo,"fuel":snappedf(fuel_percent,0.1),"score":score,"intercepted":intercepted_count,"signal_quality":snappedf(signal_quality,0.01),"locked_target":locked_target,"active_missiles":_active_missiles.size(),"alive_buildings":_count_alive_buildings(),"alive_sam":_count_alive_sam()}
+
+func _drain_commands() -> void:
+	var now := Time.get_ticks_msec()/1000.0
+	var keep: Array[Dictionary] = []
+	for item in _command_queue:
+		if float(item.due) <= now:
+			_execute_command(str(item.cmd),item.get("payload",{}))
+		else:
+			keep.append(item)
+	_command_queue = keep
+
+func _execute_command(cmd: String, payload: Dictionary) -> void:
+	match cmd:
+		"deploy":
+			if phase == Phase.MOVE:
+				_set_phase(Phase.DEPLOY)
+				_phase_timer = deploy_duration
+		"pack_up":
+			if phase == Phase.READY:
+				_set_phase(Phase.RELOCATE)
+				_phase_timer = deploy_duration * 0.8
+		"spot_target","select_target":
+			var p: Vector3 = payload.get("pos",locked_target)
+			locked_target = Vector3(p.x,0,p.z)
+			has_lock = true
+		"fire","launch":
+			_fire_salvo()
+		"set_warhead":
+			warhead = Warhead.CLUSTER if str(payload.get("type","CLUSTER")).to_upper() == "CLUSTER" else Warhead.HE
+		"rearm":
+			_rearm_and_rebuild()
+
+func _set_phase(p: Phase) -> void:
+	if phase == p: return
+	phase = p
+	phase_changed.emit(Phase.keys()[phase])
+
+func _emit_state_signals() -> void:
+	phase_changed.emit(Phase.keys()[phase])
+	comms_updated.emit(comms_latency_sec,signal_quality)
+
+func _update_comms() -> void:
+	if is_instance_valid(_launcher_root):
+		var d := _launcher_root.global_position.distance_to(locked_target)
+		signal_quality = clampf(1.0-d/1600.0,0.15,1.0)
+	comms_updated.emit(comms_latency_sec,signal_quality)
+
+func _apply_preset(idx: int, reset_ammo: bool = true) -> void:
+	preset_index = posmod(idx,PRESETS.size())
+	var p: Dictionary = PRESETS[preset_index]
+	max_ammo = int(p.ammo)
+	move_speed = float(p.move)
+	deploy_duration = float(p.deploy)
+	active_cluster_count = int(p.cluster)
+	active_cluster_spread = float(p.spread)
+	if reset_ammo:
+		ammo_count = max_ammo
+		fuel_percent = 100.0
+	if is_instance_valid(_hangar_btn):
+		_hangar_btn.text = "HANGAR: " + str(p.name)
+
+func _cycle_hangar_preset() -> void:
+	_apply_preset(preset_index+1,true)
+	_play_synth_tone(520.0,0.08,0.15)
+
+func _create_shared_assets() -> void:
+	_mesh_sphere = SphereMesh.new()
+	_mesh_sphere.radius = 1.0
+	_mesh_sphere.height = 2.0
+	_mesh_box = BoxMesh.new()
+	_mesh_torus = TorusMesh.new()
+	_mesh_torus.inner_radius = 1.8
+	_mesh_torus.outer_radius = 2.5
+	_mat_smoke = _make_material(Color(0.72,0.69,0.65,0.78),false,0.0,true)
+	_mat_flame = _make_material(Color(1.0,0.45,0.05),true,4.4)
+	_mat_flash = _make_material(Color(1.0,0.65,0.15),true,6.8)
+	_mat_sam_tracer = _make_material(Color(1.0,0.15,0.15),true,5.2)
+	_mat_shockwave = _make_material(Color(1.0,0.55,0.2,0.65),true,2.5,true)
+	_mat_debris = _make_material(Color(0.28,0.27,0.25),false,0.0)
+
+func _make_material(c: Color, glow: bool, energy: float, alpha: bool = false) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.roughness = 0.9
+	if glow:
+		m.emission_enabled = true
+		m.emission = c
+		m.emission_energy_multiplier = energy
+	if alpha:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	return m
+
+func _setup_environment() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
-	var sky_material := PhysicalSkyMaterial.new()
-	sky_material.energy_multiplier = 0.85
-	sky_material.ground_color = Color(0.24, 0.25, 0.22)
-	sky.sky_material = sky_material
+	var sm := ProceduralSkyMaterial.new()
+	sm.sky_top_color = Color(0.15,0.30,0.53)
+	sm.sky_horizon_color = Color(0.79,0.71,0.59)
+	sm.ground_horizon_color = Color(0.66,0.56,0.42)
+	sm.ground_bottom_color = Color(0.35,0.28,0.20)
+	sky.sky_material = sm
 	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_sky_contribution = 0.75
-	env.ambient_light_energy = 0.95
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.05
-	env.glow_enabled = true
-	env.glow_intensity = 0.28
-	env.glow_strength = 0.65
-	env.glow_bloom = 0.08
-	env.adjustment_enabled = true
-	env.adjustment_brightness = 1.02
-	env.adjustment_contrast = 1.08
-	env.adjustment_saturation = 0.92
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.72, 0.78, 0.84)
-	env.fog_density = 0.0008
-	env.fog_sky_affect = 0.8
-	world.environment = env
-	add_child(world)
+	env.fog_light_color = Color(0.79,0.70,0.56)
+	env.fog_density = 0.0011
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.glow_enabled = true
+	env.glow_intensity = 0.48
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	_sun = DirectionalLight3D.new()
+	_sun.rotation_degrees = Vector3(-40,32,0)
+	_sun.light_color = Color(1.0,0.94,0.82)
+	_sun.light_energy = 1.7
+	_sun.shadow_enabled = true
+	add_child(_sun)
 
-
-func _build_world_details() -> void:
-	var glass := Color(0.10, 0.17, 0.18)
-	var trim := Color(0.27, 0.29, 0.27)
-	var door := Color(0.22, 0.25, 0.23)
-	for i in range(8):
-		var p := Vector3(float(i % 4) * 38.0 - 57.0, 4.0, float(i / 4) * 72.0 - 36.0)
-		for side in [-1.0, 1.0]:
-			_add_box("Facade_Window", p + Vector3(side * 6.08, 1.0, -2.8), Vector3(0.08, 1.7, 2.5), glass)
-			_add_box("Window_Frame", p + Vector3(side * 6.14, 1.0, -2.8), Vector3(0.06, 1.9, 2.7), trim)
-		_add_box("Building_Entrance", p + Vector3(0, -1.45, -7.08), Vector3(2.4, 3.0, 0.12), door)
-		_add_box("Roof_Edge", p + Vector3(0, 4.35, 0), Vector3(12.8, 0.16, 14.8), trim)
-	for side in [-1.0, 1.0]:
-		for z in range(-72, 73, 18):
-			_add_box("Perimeter_Marker", Vector3(side * 84.0, 0.8, float(z)), Vector3(0.45, 1.6, 0.45), Color(0.72, 0.53, 0.25))
-	for z in range(-48, 25, 24):
-		_add_box("Apron_Light", Vector3(-17.0, 1.8, float(z)), Vector3(0.18, 3.6, 0.18), trim)
-		_add_box("Apron_Light", Vector3(17.0, 1.8, float(z)), Vector3(0.18, 3.6, 0.18), trim)
-		_add_box("Apron_Lamp", Vector3(-17.0, 3.65, float(z)), Vector3(0.65, 0.18, 0.65), Color(0.82, 0.76, 0.57))
-		_add_box("Apron_Lamp", Vector3(17.0, 3.65, float(z)), Vector3(0.65, 0.18, 0.65), Color(0.82, 0.76, 0.57))
-
-func _build_procedural_terrain() -> void:
-	var broad := FastNoiseLite.new()
-	broad.seed = 731
-	broad.frequency = 0.018
-	broad.fractal_octaves = 4
-	var detail := FastNoiseLite.new()
-	detail.seed = 1947
-	detail.frequency = 0.055
-	detail.fractal_octaves = 3
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var steps := 72
-	var extent := 90.0
-	for z in range(steps):
-		for x in range(steps):
-			var x0 := -extent + float(x) * (extent * 2.0 / steps)
-			var x1 := -extent + float(x + 1) * (extent * 2.0 / steps)
-			var z0 := -extent + float(z) * (extent * 2.0 / steps)
-			var z1 := -extent + float(z + 1) * (extent * 2.0 / steps)
-			var p0 := Vector3(x0, _terrain_height(x0, z0, broad, detail), z0)
-			var p1 := Vector3(x1, _terrain_height(x1, z0, broad, detail), z0)
-			var p2 := Vector3(x0, _terrain_height(x0, z1, broad, detail), z1)
-			var p3 := Vector3(x1, _terrain_height(x1, z1, broad, detail), z1)
-			for point in [p0, p2, p1, p1, p2, p3]:
-				var slope := 1.0 - Vector3.UP.dot(_terrain_normal(point.x, point.z, broad, detail))
-				var sand_variation := clampf((broad.get_noise_2d(point.x * 0.7, point.z * 0.7) + 1.0) * 0.5, 0.0, 1.0)
-				var ground_color := Color(0.57, 0.48, 0.34).lerp(Color(0.72, 0.61, 0.43), sand_variation * 0.55)
-				if slope > 0.22:
-					ground_color = ground_color.lerp(Color(0.48, 0.41, 0.32), clampf(slope * 1.8, 0.0, 0.65))
-				st.set_color(ground_color)
-				st.add_vertex(point)
-	st.generate_normals()
-	var terrain := MeshInstance3D.new()
-	terrain.mesh = st.commit()
-	var terrain_mat := StandardMaterial3D.new()
-	terrain_mat.vertex_color_use_as_albedo = true
-	terrain_mat.roughness = 1.0
-	terrain.material_override = terrain_mat
-	add_child(terrain)
-
-func _terrain_height(x: float, z: float, broad: FastNoiseLite, detail: FastNoiseLite) -> float:
-	var broad_dune := broad.get_noise_2d(x, z) * 1.1
-	var fine_sand := detail.get_noise_2d(x, z) * 0.22
-	return broad_dune + fine_sand
-
-func _smooth_range(edge0: float, edge1: float, value: float) -> float:
-	var t := clampf((value - edge0) / (edge1 - edge0), 0.0, 1.0)
-	return t * t * (3.0 - 2.0 * t)
-
-func _terrain_normal(x: float, z: float, broad: FastNoiseLite, detail: FastNoiseLite) -> Vector3:
-	var e := 0.8
-	var dx := _terrain_height(x + e, z, broad, detail) - _terrain_height(x - e, z, broad, detail)
-	var dz := _terrain_height(x, z + e, broad, detail) - _terrain_height(x, z - e, broad, detail)
-	return Vector3(-dx, e * 2.0, -dz).normalized()
-
- 
-func _build_desert_props() -> void:
-	var concrete := Color(0.42, 0.43, 0.41)
-	_add_box("Launcher_Test_Apron", Vector3(0, 0.04, -58), Vector3(34, 0.18, 28), concrete)
-	_add_box("Service_Road", Vector3(0, 0.025, -18), Vector3(9, 0.05, 78), Color(0.28, 0.28, 0.25))
-	for z in range(-48, 20, 14):
-		_add_box("Road_Dash", Vector3(0, 0.06, float(z)), Vector3(0.18, 0.025, 5.0), Color(0.78, 0.72, 0.57))
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 45021
-	for i in range(38):
-		var x := rng.randf_range(-82.0, 82.0)
-		var z := rng.randf_range(-82.0, 82.0)
-		if absf(x) < 23.0 and z < -43.0:
-			continue
-		var size := rng.randf_range(1.2, 4.2)
-		var rock_color := Color(0.43, 0.37, 0.29).lerp(Color(0.61, 0.51, 0.38), rng.randf())
-		_add_box("Desert_Rock", Vector3(x, size * 0.34, z), Vector3(size * 1.8, size * 0.75, size * 1.35), rock_color)
-	for i in range(4):
-		var x := -30.0 + float(i) * 20.0
-		_add_box("Service_Hangar", Vector3(x, 3.0, 32.0), Vector3(13, 6, 10), Color(0.48, 0.48, 0.44))
-		_add_box("Hangar_Door", Vector3(x, 2.0, 26.85), Vector3(7, 4, 0.12), Color(0.19, 0.22, 0.22))
-
-func _build_tree_scatter() -> void:
-	var noise := FastNoiseLite.new()
-	noise.seed = 2026
-	noise.frequency = 0.035
-	var broad := _tree_broad_noise()
-	var detail := _tree_detail_noise()
-	var tree := CylinderMesh.new()
-	tree.bottom_radius = 1.05
-	tree.top_radius = 0.08
-	tree.height = 4.8
-	var tree_mat := StandardMaterial3D.new()
-	tree_mat.albedo_color = Color(0.16, 0.23, 0.16)
-	tree_mat.roughness = 1.0
-	tree.material = tree_mat
-	var canopy_mesh := SphereMesh.new()
-	canopy_mesh.radius = 1.0
-	canopy_mesh.height = 2.0
-	var canopy_mat := StandardMaterial3D.new()
-	canopy_mat.albedo_color = Color(0.12, 0.22, 0.13)
-	canopy_mat.roughness = 1.0
-	canopy_mesh.material = canopy_mat
-	var canopy_multi := MultiMesh.new()
-	canopy_multi.transform_format = MultiMesh.TRANSFORM_3D
-	canopy_multi.use_colors = true
-	canopy_multi.mesh = canopy_mesh
-	var canopy_transforms: Array[Transform3D] = []
-	var canopy_colors: Array[Color] = []
-	var multi := MultiMesh.new()
-	multi.transform_format = MultiMesh.TRANSFORM_3D
-	multi.use_colors = true
-	multi.mesh = tree
-	var transforms: Array[Transform3D] = []
-	var colors: Array[Color] = []
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 88421
-	for i in range(520):
-		var x := rng.randf_range(-84.0, 84.0)
-		var z := rng.randf_range(-84.0, 84.0)
-		var distance := Vector2(x, z).length()
-		if distance < 51.0 or distance > 87.0:
-			continue
-		if absf(x) < 17.0 and z < -48.0:
-			continue
-		if noise.get_noise_2d(x, z) < -0.25:
-			continue
-		var h := _terrain_height(x, z, broad, detail)
-		var scale := rng.randf_range(0.65, 1.35)
-		var basis := Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(scale, scale, scale))
-		transforms.append(Transform3D(basis, Vector3(x, h + 2.2 * scale, z)))
-		colors.append(Color(0.75 + rng.randf() * 0.3, 0.82 + rng.randf() * 0.2, 0.72 + rng.randf() * 0.25))
-		var crown_basis := Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(1.65 * scale, 1.9 * scale, 1.65 * scale))
-		canopy_transforms.append(Transform3D(crown_basis, Vector3(x, h + 4.1 * scale, z)))
-		canopy_colors.append(Color(0.72 + rng.randf() * 0.35, 0.78 + rng.randf() * 0.3, 0.68 + rng.randf() * 0.3))
-	multi.instance_count = transforms.size()
-	for i in range(transforms.size()):
-		multi.set_instance_transform(i, transforms[i])
-		multi.set_instance_color(i, colors[i])
-	var trees := MultiMeshInstance3D.new()
-	trees.multimesh = multi
-	add_child(trees)
-	canopy_multi.instance_count = canopy_transforms.size()
-	for i in range(canopy_transforms.size()):
-		canopy_multi.set_instance_transform(i, canopy_transforms[i])
-		canopy_multi.set_instance_color(i, canopy_colors[i])
-	var canopy_instances := MultiMeshInstance3D.new()
-	canopy_instances.multimesh = canopy_multi
-	add_child(canopy_instances)
-
-func _build_environment_details() -> void:
-	var road_mat := StandardMaterial3D.new()
-	road_mat.albedo_color = Color(0.12, 0.14, 0.14)
-	road_mat.roughness = 0.96
-	_add_box("Main_Road", Vector3(0, 0.025, -15), Vector3(8.5, 0.05, 94), road_mat.albedo_color)
-	var line_mat := StandardMaterial3D.new()
-	line_mat.albedo_color = Color(0.78, 0.72, 0.52)
-	line_mat.roughness = 0.9
-	for z in range(-58, 30, 12):
-		_add_box("Road_Marking", Vector3(0, 0.06, float(z)), Vector3(0.16, 0.025, 4.5), line_mat.albedo_color)
-	var window_mat := StandardMaterial3D.new()
-	window_mat.albedo_color = Color(0.12, 0.19, 0.21)
-	window_mat.metallic = 0.18
-	window_mat.roughness = 0.28
-	for i in range(8):
-		var p := Vector3(float(i % 4) * 38.0 - 57.0, 4.0, float(i / 4) * 72.0 - 36.0)
-		for side in [-1.0, 1.0]:
-			_add_box("Building_Window", p + Vector3(side * 6.06, 0.8, 0), Vector3(0.08, 1.5, 2.4), window_mat.albedo_color)
-			_add_box("Building_Window", p + Vector3(side * 6.06, -1.1, 0), Vector3(0.08, 1.3, 2.4), window_mat.albedo_color)
-	var rock_mesh := SphereMesh.new()
-	rock_mesh.radius = 1.0
-	rock_mesh.height = 1.5
-	var rock_mat := StandardMaterial3D.new()
-	rock_mat.albedo_color = Color(0.28, 0.29, 0.27)
-	rock_mat.roughness = 1.0
-	rock_mesh.material = rock_mat
-	var rock_multi := MultiMesh.new()
-	rock_multi.transform_format = MultiMesh.TRANSFORM_3D
-	rock_multi.mesh = rock_mesh
-	var rock_transforms: Array[Transform3D] = []
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 7319
-	var broad := _tree_broad_noise()
-	var detail := _tree_detail_noise()
-	for i in range(150):
-		var x := rng.randf_range(-83.0, 83.0)
-		var z := rng.randf_range(-83.0, 83.0)
-		if Vector2(x, z).length() < 48.0:
-			continue
-		var scale := rng.randf_range(0.35, 1.25)
-		var basis := Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(scale * 1.4, scale, scale))
-		rock_transforms.append(Transform3D(basis, Vector3(x, _terrain_height(x, z, broad, detail) + scale * 0.45, z)))
-	rock_multi.instance_count = rock_transforms.size()
-	for i in range(rock_transforms.size()):
-		rock_multi.set_instance_transform(i, rock_transforms[i])
-	var rocks := MultiMeshInstance3D.new()
-	rocks.multimesh = rock_multi
-	add_child(rocks)
-
-func _tree_broad_noise() -> FastNoiseLite:
-	var n := FastNoiseLite.new()
-	n.seed = 731
-	n.frequency = 0.018
-	n.fractal_octaves = 4
-	return n
-
-func _tree_detail_noise() -> FastNoiseLite:
-	var n := FastNoiseLite.new()
-	n.seed = 1947
-	n.frequency = 0.055
-	n.fractal_octaves = 3
-	return n
-
-func _build_water_surface() -> void:
-	var water := MeshInstance3D.new()
+func _setup_terrain_and_destructible_bases() -> void:
+	var ground := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(34.0, 25.0)
-	plane.subdivide_width = 32
-	plane.subdivide_depth = 24
-	water.mesh = plane
-	water.position = Vector3(-24.0, 0.16, 20.0)
-	var shader := Shader.new()
-	shader.code = """
-shader_type spatial;
-render_mode blend_mix, depth_draw_never, cull_back;
-uniform vec4 deep_color : source_color = vec4(0.025, 0.13, 0.17, 1.0);
-uniform vec4 shallow_color : source_color = vec4(0.12, 0.34, 0.37, 1.0);
-uniform float wave_height = 0.11;
-uniform float wave_speed = 0.7;
-void vertex() {
-	float wave_a = sin(VERTEX.x * 0.42 + TIME * wave_speed);
-	float wave_b = cos(VERTEX.z * 0.58 - TIME * wave_speed * 0.8);
-	VERTEX.y += (wave_a + wave_b) * wave_height * 0.5;
-}
-void fragment() {
-	float ripple = sin(UV.x * 95.0 + TIME * 1.3) * cos(UV.y * 78.0 - TIME);
-	float fresnel = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-	ALBEDO = mix(deep_color.rgb, shallow_color.rgb, 0.35 + ripple * 0.06 + fresnel * 0.3);
-	METALLIC = 0.28;
-	ROUGHNESS = 0.19 + abs(ripple) * 0.08;
-	SPECULAR = 0.8;
-	ALPHA = 0.88;
-}
-"""
-	var material := ShaderMaterial.new()
-	material.shader = shader
-	water.material_override = material
-	add_child(water)
+	plane.size = Vector2(2600,2600)
+	ground.mesh = plane
+	var gm := StandardMaterial3D.new()
+	gm.albedo_color = Color(0.58,0.49,0.36)
+	ground.material_override = gm
+	add_child(ground)
+	var road := MeshInstance3D.new()
+	var rm := BoxMesh.new()
+	rm.size = Vector3(14,0.08,1400)
+	road.mesh = rm
+	road.position = Vector3(0,0.04,-320)
+	var rmat := StandardMaterial3D.new()
+	rmat.albedo_color = Color(0.25,0.24,0.23)
+	road.material_override = rmat
+	add_child(road)
+	var centers := [Vector3(0,0,-320),Vector3(-135,0,-420),Vector3(145,0,-390)]
+	for center in centers:
+		for j in range(4):
+			var sz := Vector3(randf_range(12,22),randf_range(8,18),randf_range(12,22))
+			var pos := center+Vector3(randf_range(-28,28),0,randf_range(-28,28))
+			var b := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = sz
+			b.mesh = bm
+			var mat := StandardMaterial3D.new()
+			mat.albedo_color = Color(0.45,0.46,0.43)
+			b.material_override = mat
+			b.position = pos+Vector3(0,sz.y*0.5,0)
+			add_child(b)
+			_buildings.append({"node":b,"pos":pos,"size":sz,"hp":100.0,"alive":true})
 
-func _build_cloud_layer() -> void:
-	var cloud_noise := FastNoiseLite.new()
-	cloud_noise.seed = 99173
-	cloud_noise.frequency = 0.018
-	cloud_noise.fractal_octaves = 4
-	var cloud_image := Image.create(128, 128, false, Image.FORMAT_RGBA8)
-	for y in range(128):
-		for x in range(128):
-			var n := cloud_noise.get_noise_2d(float(x), float(y))
-			var density := clampf((n - 0.02) * 2.2, 0.0, 1.0)
-			cloud_image.set_pixel(x, y, Color(1.0, 1.0, 1.0, density))
-	var cloud_texture := ImageTexture.create_from_image(cloud_image)
-	var cloud_material := ShaderMaterial.new()
-	cloud_material.shader = Shader.new()
-	cloud_material.shader.code = """
-shader_type spatial;
-render_mode blend_mix, depth_draw_never, cull_disabled, unshaded;
-uniform sampler2D cloud_noise : source_color, repeat_enable, filter_linear;
-uniform vec4 cloud_tint : source_color = vec4(0.83, 0.87, 0.90, 1.0);
-uniform float cloud_opacity = 0.62;
-uniform float cloud_scale = 2.8;
-uniform float wind_speed = 0.006;
-void fragment() {
-	vec2 uv = UV * cloud_scale + vec2(TIME * wind_speed, TIME * wind_speed * 0.31);
-	float n = texture(cloud_noise, uv).r;
-	float detail = texture(cloud_noise, uv * 2.3 + vec2(0.17, 0.41)).r;
-	float d = smoothstep(0.38, 0.72, n * 0.78 + detail * 0.22);
-	ALBEDO = cloud_tint.rgb;
-	ALPHA = d * cloud_opacity;
-}
-"""
-	cloud_material.set_shader_parameter("cloud_noise", cloud_texture)
-	var cloud_mesh := PlaneMesh.new()
-	cloud_mesh.size = Vector2(260.0, 260.0)
-	var clouds := MeshInstance3D.new()
-	clouds.name = "ProceduralCloudDeck"
-	clouds.mesh = cloud_mesh
-	clouds.material_override = cloud_material
-	clouds.position = Vector3(0, 38, 0)
-	clouds.rotation_degrees.x = -90.0
-	add_child(clouds)
+func _setup_sam_batteries() -> void:
+	for pos in [Vector3(-65,0,-290),Vector3(75,0,-340),Vector3(15,0,-460)]:
+		var node := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 2.6
+		cm.bottom_radius = 3.8
+		cm.height = 3.2
+		node.mesh = cm
+		node.material_override = _make_material(Color(0.24,0.28,0.30),false,0)
+		node.position = pos+Vector3(0,1.6,0)
+		add_child(node)
+		_sam_sites.append({"pos":pos+Vector3(0,3.2,0),"cd":randf_range(0.4,1.4),"alive":true,"node":node})
 
-func _build_vehicle() -> void:
-	vehicle = Node3D.new()
-	vehicle.name = "LauncherTransport"
-	vehicle.position = Vector3(0, 0.8, -62)
-	add_child(vehicle)
-	var olive := Color(0.27, 0.32, 0.25)
-	var dark_olive := Color(0.16, 0.21, 0.17)
-	var rubber := Color(0.055, 0.065, 0.06)
-	_add_vehicle_box("Armored_Chassis", Vector3(0, 0.15, 0), Vector3(5.1, 1.15, 8.8), dark_olive)
-	_add_vehicle_box("Front_Bumper", Vector3(0, -0.05, -4.55), Vector3(5.35, 0.42, 0.38), rubber)
-	_add_vehicle_box("Front_Grille", Vector3(0, 0.55, -4.47), Vector3(1.65, 0.72, 0.12), rubber)
-	_add_vehicle_box("Cabin_Lower", Vector3(0, 1.0, -2.55), Vector3(3.65, 1.25, 2.7), olive)
-	_add_vehicle_box("Cabin_Roof", Vector3(0, 2.05, -2.55), Vector3(3.8, 0.22, 2.85), dark_olive)
-	_add_vehicle_box("Front_Windshield", Vector3(0, 1.67, -3.92), Vector3(3.18, 0.88, 0.08), Color(0.10, 0.17, 0.19))
-	_add_vehicle_box("Dashboard", Vector3(0, 1.12, -3.42), Vector3(3.1, 0.28, 0.72), dark_olive)
-	_add_vehicle_box("Instrument_Panel", Vector3(0, 1.31, -3.48), Vector3(1.25, 0.12, 0.18), Color(0.055, 0.075, 0.07))
-	for side in [-1.0, 1.0]:
-		_add_vehicle_box("Cabin_Window", Vector3(side * 1.84, 1.65, -2.75), Vector3(0.07, 0.72, 1.05), Color(0.12, 0.19, 0.2))
-		_add_vehicle_box("Side_Armor", Vector3(side * 2.48, 0.45, 0.1), Vector3(0.18, 0.65, 5.5), olive)
-	for i in range(6):
-		var wheel := MeshInstance3D.new()
-		var cylinder := CylinderMesh.new()
-		cylinder.top_radius = 0.67
-		cylinder.bottom_radius = 0.67
-		cylinder.height = 0.48
-		wheel.mesh = cylinder
-		wheel.material_override = _mat(rubber)
-		wheel.position = Vector3(-2.58 if i % 2 == 0 else 2.58, -0.32, -3.15 + float(i / 2) * 1.55)
-		wheel.rotation_degrees.z = 90
-		vehicle.add_child(wheel)
-		var hub := MeshInstance3D.new()
-		var hub_mesh := CylinderMesh.new()
-		hub_mesh.top_radius = 0.25
-		hub_mesh.bottom_radius = 0.25
-		hub_mesh.height = 0.5
-		hub.mesh = hub_mesh
-		hub.material_override = _mat(Color(0.35, 0.37, 0.32))
-		hub.position = wheel.position
-		hub.rotation_degrees.z = 90
-		vehicle.add_child(hub)
-	_add_vehicle_box("Launcher_Base", Vector3(0, 1.35, 1.8), Vector3(3.35, 0.65, 4.6), dark_olive)
-	_add_vehicle_box("Launcher_Shield", Vector3(0, 2.05, 1.8), Vector3(3.0, 0.35, 3.9), olive)
-	for row in range(2):
-		for col in range(3):
-			var tube := MeshInstance3D.new()
-			var tube_mesh := CylinderMesh.new()
-			tube_mesh.top_radius = 0.43
-			tube_mesh.bottom_radius = 0.43
-			tube_mesh.height = 3.0
-			tube.mesh = tube_mesh
-			tube.material_override = _mat(Color(0.12, 0.15, 0.13))
-			tube.position = Vector3(-0.92 + float(col) * 0.92, 2.55 + float(row) * 0.9, 1.65 + float(row) * 0.12)
-			tube.rotation_degrees.x = 90
-			vehicle.add_child(tube)
-	_add_vehicle_box("Rear_Lights", Vector3(0, 0.62, 4.48), Vector3(2.4, 0.25, 0.12), Color(0.55, 0.12, 0.08))
-	_build_vehicle_visual_upgrade()
+func _setup_launcher() -> void:
+	_launcher_root = Node3D.new()
+	add_child(_launcher_root)
+	var body := _make_material(Color(0.32,0.35,0.26),false,0)
+	var dark := _make_material(Color(0.14,0.15,0.15),false,0)
+	_add_box(_launcher_root,Vector3(3.4,1.3,9.2),Vector3(0,1.35,0),body)
+	for z in [-3.4,-1.2,1.4,3.4]:
+		for x in [-1.85,1.85]:
+			var w := MeshInstance3D.new()
+			var wm := CylinderMesh.new()
+			wm.top_radius = 0.78
+			wm.bottom_radius = 0.78
+			wm.height = 0.55
+			w.mesh = wm
+			w.rotation_degrees = Vector3(0,0,90)
+			w.position = Vector3(x,0.78,z)
+			w.material_override = dark
+			_launcher_root.add_child(w)
+	for p in [Vector3(-1.95,0.7,-0.3),Vector3(1.95,0.7,-0.3),Vector3(-1.95,0.7,4.1),Vector3(1.95,0.7,4.1)]:
+		var leg := MeshInstance3D.new()
+		var lm := BoxMesh.new()
+		lm.size = Vector3(0.35,1.1,0.35)
+		leg.mesh = lm
+		leg.position = p
+		leg.material_override = dark
+		_launcher_root.add_child(leg)
+		_stabilizer_legs.append(leg)
+	_launcher_pod = Node3D.new()
+	_launcher_pod.position = Vector3(0,2.1,3.6)
+	_launcher_root.add_child(_launcher_pod)
+	_add_box(_launcher_pod,Vector3(2.4,1.6,6.2),Vector3(0,0.8,-2.6),body)
 
-func _build_vehicle_visual_upgrade() -> void:
-	var glass := StandardMaterial3D.new()
-	glass.albedo_color = Color(0.055, 0.12, 0.15, 0.82)
-	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glass.metallic = 0.28
-	glass.roughness = 0.18
-	glass.clearcoat_enabled = true
-	glass.clearcoat = 0.8
-	var metal := StandardMaterial3D.new()
-	metal.albedo_color = Color(0.19, 0.23, 0.19)
-	metal.metallic = 0.62
-	metal.roughness = 0.38
-	var rubber := _mat(Color(0.035, 0.042, 0.04))
-	for side in [-1.0, 1.0]:
-		_add_vehicle_box("Armored_Side_Sill", Vector3(side * 2.52, -0.02, 0.0), Vector3(0.22, 0.38, 6.6), Color(0.12, 0.16, 0.13))
-		_add_vehicle_box("Cabin_Side_Glass", Vector3(side * 1.89, 1.68, -2.72), Vector3(0.035, 0.58, 0.88), Color(0.055, 0.12, 0.15))
-		_add_vehicle_box("Mirror_Arm", Vector3(side * 2.12, 1.48, -3.25), Vector3(0.42, 0.08, 0.08), Color(0.10, 0.12, 0.10))
-		_add_vehicle_box("Side_Mirror", Vector3(side * 2.32, 1.52, -3.25), Vector3(0.16, 0.28, 0.24), Color(0.08, 0.11, 0.11))
-		_add_vehicle_box("Wheel_Arch_Front", Vector3(side * 2.58, 0.02, -3.12), Vector3(0.18, 1.55, 1.75), Color(0.13, 0.17, 0.14))
-		_add_vehicle_box("Wheel_Arch_Middle", Vector3(side * 2.58, 0.02, 0.0), Vector3(0.18, 1.55, 1.75), Color(0.13, 0.17, 0.14))
-		_add_vehicle_box("Wheel_Arch_Rear", Vector3(side * 2.58, 0.02, 3.12), Vector3(0.18, 1.55, 1.75), Color(0.13, 0.17, 0.14))
-	_add_vehicle_box("Front_Headlight_Left", Vector3(-1.78, 0.62, -4.48), Vector3(0.52, 0.34, 0.12), Color(0.88, 0.78, 0.52))
-	_add_vehicle_box("Front_Headlight_Right", Vector3(1.78, 0.62, -4.48), Vector3(0.52, 0.34, 0.12), Color(0.88, 0.78, 0.52))
-	_add_vehicle_box("Front_Grille_Trim", Vector3(0, 0.58, -4.56), Vector3(1.9, 0.08, 0.08), Color(0.32, 0.36, 0.31))
-	_add_vehicle_box("Roof_Equipment", Vector3(0, 2.22, -2.55), Vector3(1.15, 0.12, 0.42), Color(0.10, 0.14, 0.12))
-	_add_vehicle_box("Rear_Storage_Left", Vector3(-1.72, 1.15, 4.32), Vector3(0.78, 0.92, 0.42), Color(0.18, 0.22, 0.18))
-	_add_vehicle_box("Rear_Storage_Right", Vector3(1.72, 1.15, 4.32), Vector3(0.78, 0.92, 0.42), Color(0.18, 0.22, 0.18))
-	_add_vehicle_box("Front_Bumper_Guard", Vector3(0, 0.28, -4.78), Vector3(2.7, 0.12, 0.12), Color(0.24, 0.28, 0.24))
-	_add_vehicle_box("Cabin_Door_Handle_Left", Vector3(-1.91, 1.02, -2.15), Vector3(0.06, 0.08, 0.32), Color(0.62, 0.62, 0.53))
-	_add_vehicle_box("Cabin_Door_Handle_Right", Vector3(1.91, 1.02, -2.15), Vector3(0.06, 0.08, 0.32), Color(0.62, 0.62, 0.53))
+func _add_box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
+	var n := MeshInstance3D.new()
+	var m := BoxMesh.new()
+	m.size = size
+	n.mesh = m
+	n.position = pos
+	n.material_override = mat
+	parent.add_child(n)
+	return n
 
-func _build_hangar() -> void:
-	var hangar_center := Vector3(0, 0, -78)
-	var wall := Color(0.43, 0.45, 0.41)
-	var trim := Color(0.20, 0.25, 0.23)
-	_add_box("Hangar_Left_Wall", hangar_center + Vector3(-15, 5, 0), Vector3(0.8, 10, 30), wall)
-	_add_box("Hangar_Right_Wall", hangar_center + Vector3(15, 5, 0), Vector3(0.8, 10, 30), wall)
-	_add_box("Hangar_Back_Wall", hangar_center + Vector3(0, 5, 15), Vector3(30, 10, 0.8), wall)
-	_add_box("Hangar_Roof", hangar_center + Vector3(0, 10, 0), Vector3(31, 0.7, 31), trim)
-	_add_box("Hangar_Floor", hangar_center + Vector3(0, 0.08, 0), Vector3(29, 0.16, 29), Color(0.31, 0.33, 0.31))
-	for side in [-1.0, 1.0]:
-		_add_box("Hangar_Beam", hangar_center + Vector3(side * 13.8, 5, -10), Vector3(0.6, 10, 0.6), trim)
-	_add_box("Hangar_Sign", hangar_center + Vector3(0, 8.2, -14.45), Vector3(9, 1.2, 0.25), Color(0.12, 0.19, 0.17))
+func _setup_target_marker() -> void:
+	_target_marker = MeshInstance3D.new()
+	var c := CylinderMesh.new()
+	c.top_radius = 1.5
+	c.bottom_radius = 0.2
+	c.height = 20.0
+	_target_marker.mesh = c
+	_target_marker.material_override = _mat_flash
+	add_child(_target_marker)
+	_target_ring = MeshInstance3D.new()
+	_target_ring.mesh = _mesh_torus
+	_target_ring.material_override = _mat_shockwave
+	_target_ring.rotation_degrees.x = 90
+	add_child(_target_ring)
 
-func _build_camera() -> void:
-	camera = Camera3D.new()
-	camera.fov = 62
-	camera.position = Vector3(0, 7.2, -49.5)
-	add_child(camera)
-	camera.look_at(vehicle.global_position)
+func _setup_camera_and_synth_audio() -> void:
+	_camera = Camera3D.new()
+	_camera.current = true
+	add_child(_camera)
+	_synth_player = AudioStreamPlayer.new()
+	add_child(_synth_player)
+	_update_camera(0)
 
-func _build_ui() -> void:
-	ui = CanvasLayer.new()
-	add_child(ui)
-	var cinematic_overlay := ColorRect.new()
-	cinematic_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	cinematic_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var vignette := Shader.new()
-	vignette.code = """
-shader_type canvas_item;
-void fragment() {
-	vec2 centered = UV - vec2(0.5);
-	float edge = smoothstep(0.28, 0.78, length(centered));
-	float vignette = 1.0 - edge * 0.24;
-	COLOR = vec4(vec3(0.0), 1.0 - vignette);
-}
-"""
-	var vignette_material := ShaderMaterial.new()
-	vignette_material.shader = vignette
-	cinematic_overlay.material = vignette_material
-	ui.add_child(cinematic_overlay)
-	var panel := PanelContainer.new()
-	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	panel.offset_left = -322
-	panel.offset_top = 18
-	panel.offset_right = -18
-	panel.offset_bottom = 270
-	panel.add_theme_stylebox_override("panel", _hud_panel_style())
-	ui.add_child(panel)
-	var layout := VBoxContainer.new()
-	panel.add_child(layout)
-	status_label = Label.new()
-	status_label.text = "LAUNCHER SYSTEM"
-	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	status_label.add_theme_font_size_override("font_size", 19)
-	status_label.add_theme_color_override("font_color", Color(0.72, 0.94, 0.83))
-	status_label.custom_minimum_size.y = 48
-	layout.add_child(status_label)
-	_add_button(layout, "DRIVER SEAT", _enter_driver)
-	_add_button(layout, "OPERATOR SEAT", _enter_operator)
-	_add_button(layout, "EXIT SEAT", _exit_seat)
-	drive_controls = HBoxContainer.new()
-	drive_controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	drive_controls.offset_left = 18
-	drive_controls.offset_top = -142
-	drive_controls.offset_right = 470
-	drive_controls.offset_bottom = -18
-	drive_controls.add_theme_constant_override("separation", 10)
-	ui.add_child(drive_controls)
-	_add_button(drive_controls, "REV", func(): _set_drive(-1, 0))
-	_add_button(drive_controls, "FWD", func(): _set_drive(1, 0))
-	_add_button(drive_controls, "LEFT", func(): _set_drive(0, -1))
-	_add_button(drive_controls, "RIGHT", func(): _set_drive(0, 1))
-	_add_button(drive_controls, "STOP", func(): _set_drive(0, 0))
-	operator_panel = PanelContainer.new()
-	operator_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	operator_panel.offset_left = -322
-	operator_panel.offset_top = 18
-	operator_panel.offset_right = -18
-	operator_panel.offset_bottom = 520
-	operator_panel.add_theme_stylebox_override("panel", _hud_panel_style())
-	ui.add_child(operator_panel)
-	var operator_layout := VBoxContainer.new()
-	operator_panel.add_child(operator_layout)
-	var operator_title := Label.new()
-	operator_title.text = "OPERATOR CONSOLE"
-	operator_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	operator_title.add_theme_font_size_override("font_size", 20)
-	operator_title.add_theme_color_override("font_color", Color(0.78, 0.96, 0.84))
-	operator_layout.add_child(operator_title)
-	var target_hint := Label.new()
-	target_hint.text = "SELECT MAP SECTOR"
-	target_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	operator_layout.add_child(target_hint)
-	for i in range(SECTOR_NAMES.size()):
-		var index := i
-		_add_button(operator_layout, SECTOR_NAMES[i], func(): _select_sector(index))
-	_add_button(operator_layout, "OPEN TACTICAL MAP", _toggle_tactical_map)
-	_add_button(operator_layout, "CONFIRM ACTION", _launch)
-	operator_panel.visible = false
-	_build_tactical_map()
-	drive_controls.visible = false
-	_build_selection_menu()
+func _setup_mobile_hud() -> void:
+	_hud_layer = CanvasLayer.new()
+	add_child(_hud_layer)
+	var root := Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_hud_layer.add_child(root)
+	_status_label = _make_label(root,"SYSTEM ONLINE",Vector2(18,14),20)
+	_telemetry_label = _make_label(root,"",Vector2(18,44),15)
+	_eta_label = _make_label(root,"",Vector2(18,100),15)
+	_hit_marker = _make_label(root,"",Vector2(0,0),26)
+	_hit_marker.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_cam_btn = _make_button(root,"CAMERA",Vector2(18,-58),Vector2(125,42),Vector2(0,1))
+	_cam_btn.pressed.connect(_cycle_camera)
+	_deploy_btn = _make_button(root,"DEPLOY",Vector2(154,-58),Vector2(125,42),Vector2(0,1))
+	_deploy_btn.pressed.connect(func(): queue_command("deploy"))
+	_warhead_btn = _make_button(root,"WARHEAD: CLUSTER",Vector2(-290,-58),Vector2(150,42),Vector2(1,1))
+	_warhead_btn.pressed.connect(_cycle_warhead)
+	_salvo_btn = _make_button(root,"SALVO x2",Vector2(-130,-58),Vector2(112,42),Vector2(1,1))
+	_salvo_btn.pressed.connect(_cycle_salvo)
+	_fire_btn = _make_button(root,"LAUNCH",Vector2(-130,-110),Vector2(112,44),Vector2(1,1))
+	_fire_btn.pressed.connect(func(): queue_command("fire"))
+	_hangar_btn = _make_button(root,"HANGAR",Vector2(18,66),Vector2(140,38),Vector2(0,0))
+	_hangar_btn.pressed.connect(_cycle_hangar_preset)
+	_rearm_btn = _make_button(root,"REARM",Vector2(168,66),Vector2(110,38),Vector2(0,0))
+	_rearm_btn.pressed.connect(func(): queue_command("rearm"))
+	_thermal_overlay = ColorRect.new()
+	_thermal_overlay.color = Color(0.9,0.15,0.05,0.06)
+	_thermal_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_thermal_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_thermal_overlay)
+	_thermal_overlay.visible = false
 
+func _make_label(parent: Control, value: String, pos: Vector2, font_size: int) -> Label:
+	var l := Label.new()
+	l.text = value
+	l.position = pos
+	l.add_theme_font_size_override("font_size",font_size)
+	l.add_theme_color_override("font_color",Color(0.85,0.95,0.88))
+	parent.add_child(l)
+	return l
 
+func _make_button(parent: Control, value: String, pos: Vector2, sz: Vector2, anchor: Vector2) -> Button:
+	var b := Button.new()
+	b.text = value
+	b.position = pos
+	b.size = sz
+	b.anchor_left = anchor.x
+	b.anchor_right = anchor.x
+	b.anchor_top = anchor.y
+	b.anchor_bottom = anchor.y
+	parent.add_child(b)
+	return b
 
-func _build_tactical_map() -> void:
-	tactical_map_panel = PanelContainer.new()
-	tactical_map_panel.name = "TacticalMap"
-	tactical_map_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	tactical_map_panel.offset_left = -350
-	tactical_map_panel.offset_top = -275
-	tactical_map_panel.offset_right = 350
-	tactical_map_panel.offset_bottom = 275
-	tactical_map_panel.add_theme_stylebox_override("panel", _hud_panel_style())
-	ui.add_child(tactical_map_panel)
-	var layout := VBoxContainer.new()
-	layout.add_theme_constant_override("separation", 12)
-	tactical_map_panel.add_child(layout)
-	var heading := Label.new()
-	heading.text = "TACTICAL OVERVIEW  |  SECTOR GRID"
-	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	heading.add_theme_font_size_override("font_size", 22)
-	layout.add_child(heading)
-	var map_area := GridContainer.new()
-	map_area.columns = 3
-	map_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	map_area.add_theme_constant_override("h_separation", 12)
-	map_area.add_theme_constant_override("v_separation", 12)
-	layout.add_child(map_area)
-	var empty_top := ColorRect.new()
-	empty_top.color = Color(0.12, 0.19, 0.16)
-	map_area.add_child(empty_top)
-	_add_map_sector(map_area, 1)
-	var empty_top_right := ColorRect.new()
-	empty_top_right.color = Color(0.12, 0.19, 0.16)
-	map_area.add_child(empty_top_right)
-	_add_map_sector(map_area, 0)
-	_add_map_sector(map_area, 3)
-	_add_map_sector(map_area, 2)
-	var empty_bottom := ColorRect.new()
-	empty_bottom.color = Color(0.12, 0.19, 0.16)
-	map_area.add_child(empty_bottom)
-	_add_map_sector(map_area, 4)
-	tactical_map_status = Label.new()
-	tactical_map_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	tactical_map_status.text = "SELECTED: " + SECTOR_NAMES[selected_sector]
-	layout.add_child(tactical_map_status)
-	_add_button(layout, "CLOSE MAP", _toggle_tactical_map)
-	tactical_map_panel.visible = false
+func _handle_keyboard_input() -> void:
+	_drive_input = Vector2.ZERO
+	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP): _drive_input.y -= 1
+	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN): _drive_input.y += 1
+	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT): _drive_input.x -= 1
+	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): _drive_input.x += 1
+	if Input.is_key_just_pressed(KEY_SPACE): queue_command("deploy")
+	if Input.is_key_just_pressed(KEY_ENTER): queue_command("fire")
+	if Input.is_key_just_pressed(KEY_C): _cycle_camera()
+	if Input.is_key_just_pressed(KEY_T): _cycle_warhead()
 
-func _add_map_sector(parent: GridContainer, index: int) -> void:
-	var button := Button.new()
-	button.text = SECTOR_NAMES[index] + "\n" + ("CURRENT TARGET" if index == selected_sector else "SELECT SECTOR")
-	button.custom_minimum_size = Vector2(170, 105)
-	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	button.add_theme_font_size_override("font_size", 16)
-	button.add_theme_stylebox_override("normal", _hud_button_style(Color(0.18, 0.29, 0.23, 1.0)))
-	button.pressed.connect(func(): _select_sector(index))
-	parent.add_child(button)
+func _update_launcher_movement(delta: float) -> void:
+	if not is_instance_valid(_launcher_root): return
+	if phase != Phase.MOVE and phase != Phase.RELOCATE: return
+	if fuel_percent <= 0: return
+	var v := Vector3(_drive_input.x,0,_drive_input.y)
+	if v.length() > 1: v = v.normalized()
+	_launcher_root.position += Vector3(v.x,0,v.z)*move_speed*delta
+	fuel_percent = maxf(0,fuel_percent-v.length()*delta*0.45)
+	if v.length() > 0.01:
+		_launcher_root.rotation.y = lerp_angle(_launcher_root.rotation.y,atan2(-v.x,-v.z),delta*4.0)
 
-func _toggle_tactical_map() -> void:
-	if is_instance_valid(tactical_map_panel):
-		tactical_map_panel.visible = not tactical_map_panel.visible
-		if tactical_map_panel.visible:
-			_update_tactical_map()
-			_set_status("TACTICAL MAP")
+func _update_phase(delta: float) -> void:
+	if _phase_timer <= 0: return
+	_phase_timer -= delta
+	if _phase_timer > 0: return
+	match phase:
+		Phase.DEPLOY:
+			for leg in _stabilizer_legs: leg.position.y = 0.25
+			_set_phase(Phase.READY)
+		Phase.RELOCATE:
+			for leg in _stabilizer_legs: leg.position.y = 0.7
+			_set_phase(Phase.MOVE)
+		Phase.FIRING:
+			_set_phase(Phase.READY)
 
-func _update_tactical_map() -> void:
-	if is_instance_valid(tactical_map_status):
-		tactical_map_status.text = "SELECTED: " + SECTOR_NAMES[selected_sector]
+func _fire_salvo() -> void:
+	if phase != Phase.READY or ammo_count <= 0 or not has_lock: return
+	var count := mini(salvo_count,ammo_count)
+	for i in range(count):
+		var start := _launcher_root.global_position+Vector3(0,4.2,0)
+		var offset := Vector3(randf_range(-3,3),0,randf_range(-3,3))
+		var target := locked_target+offset
+		_active_missiles.append({"pos":start,"target":target,"vel":Vector3.ZERO,"age":0.0,"trail":0.0})
+	ammo_count -= count
+	missile_launched.emit(locked_target,ammo_count)
+	_set_phase(Phase.FIRING)
+	_phase_timer = 1.0
+	_camera_shake = 0.5
+	_play_synth_tone(90.0,0.35,0.3)
 
-func _build_selection_menu() -> void:
-	selection_menu = PanelContainer.new()
-	selection_menu.name = "VehicleSelectionMenu"
-	selection_menu.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	selection_menu.offset_left = -325
-	selection_menu.offset_top = -210
-	selection_menu.offset_right = 325
-	selection_menu.offset_bottom = 210
-	selection_menu.add_theme_stylebox_override("panel", _hud_panel_style())
-	ui.add_child(selection_menu)
-	var content := VBoxContainer.new()
-	content.add_theme_constant_override("separation", 14)
-	selection_menu.add_child(content)
-	var title := Label.new()
-	title.text = "MOBILE LAUNCHER DEPOT"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 26)
-	title.add_theme_color_override("font_color", Color(0.78, 0.96, 0.84))
-	content.add_child(title)
-	var subtitle := Label.new()
-	subtitle.text = "SELECT VEHICLE AND LOADOUT"
-	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	subtitle.add_theme_font_size_override("font_size", 15)
-	content.add_child(subtitle)
-	var vehicle_label := Label.new()
-	vehicle_label.text = "VEHICLE"
-	content.add_child(vehicle_label)
-	vehicle_choice = OptionButton.new()
-	vehicle_choice.add_item("6x6 ARMORED LAUNCHER")
-	vehicle_choice.add_item("COMMAND SUPPORT TRUCK")
-	vehicle_choice.custom_minimum_size.y = 48
-	content.add_child(vehicle_choice)
-	var payload_label := Label.new()
-	payload_label.text = "LOADOUT"
-	content.add_child(payload_label)
-	payload_choice = OptionButton.new()
-	payload_choice.add_item("STANDARD – 6 TUBES")
-	payload_choice.add_item("HEAVY – 4 TUBES")
-	payload_choice.add_item("RECON – EMPTY RACK")
-	payload_choice.custom_minimum_size.y = 48
-	content.add_child(payload_choice)
-	var deploy := Button.new()
-	deploy.text = "DEPLOY TO TEST RANGE"
-	deploy.custom_minimum_size.y = 58
-	deploy.add_theme_font_size_override("font_size", 19)
-	deploy.pressed.connect(_deploy_selected_loadout)
-	content.add_child(deploy)
+func _update_missiles(delta: float) -> void:
+	for i in range(_active_missiles.size()-1,-1,-1):
+		var m: Dictionary = _active_missiles[i]
+		m.age = float(m.age)+delta
+		var pos: Vector3 = m.pos
+		var target: Vector3 = m.target
+		var direction := (target-pos).normalized()
+		var speed := minf(max_missile_speed,float(m.age)*boost_accel+35.0)
+		var velocity := direction*speed+wind_vector*0.08
+		pos += velocity*delta
+		m.pos = pos
+		_active_missiles[i] = m
+		if pos.distance_to(target) < 8.0 or float(m.age) > 12.0:
+			_create_blast(pos,22.0 if warhead == Warhead.HE else 16.0)
+			_active_missiles.remove_at(i)
 
-func _deploy_selected_loadout() -> void:
-	selection_menu.visible = false
-	var vehicle_name := vehicle_choice.get_item_text(vehicle_choice.selected)
-	var loadout_name := payload_choice.get_item_text(payload_choice.selected)
-	_set_status("READY  |  " + vehicle_name)
-	if payload_choice.selected == 1:
-		_set_status("READY  |  HEAVY LOADOUT")
-	elif payload_choice.selected == 2:
-		_set_status("READY  |  RECON CONFIG")
+func _update_sam_batteries(delta: float) -> void:
+	if not enable_enemy_sam: return
+	for site in _sam_sites:
+		if not site.alive: continue
+		site.cd = float(site.cd)-delta
+		if float(site.cd) <= 0 and not _active_missiles.is_empty():
+			var m: Dictionary = _active_missiles[0]
+			_interceptors.append({"pos":site.pos,"target":m.pos,"age":0.0})
+			site.cd = sam_cooldown
 
-func _add_button(parent: Control, caption: String, action: Callable) -> void:
-	var button := Button.new()
-	button.text = caption
-	button.custom_minimum_size = Vector2(88, 56)
-	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.add_theme_font_size_override("font_size", 17)
-	button.add_theme_color_override("font_color", Color(0.88, 0.95, 0.91))
-	button.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0))
-	button.add_theme_stylebox_override("normal", _hud_button_style(Color(0.08, 0.15, 0.16, 0.94)))
-	button.add_theme_stylebox_override("hover", _hud_button_style(Color(0.12, 0.27, 0.24, 0.98)))
-	button.add_theme_stylebox_override("pressed", _hud_button_style(Color(0.20, 0.38, 0.29, 1.0)))
-	button.focus_mode = Control.FOCUS_NONE
-	button.pressed.connect(action)
-	parent.add_child(button)
+func _update_interceptors(delta: float) -> void:
+	for i in range(_interceptors.size()-1,-1,-1):
+		var it: Dictionary = _interceptors[i]
+		it.age = float(it.age)+delta
+		var p: Vector3 = it.pos
+		var target: Vector3 = it.target
+		p = p.move_toward(target,interceptor_speed*delta)
+		it.pos = p
+		_interceptors[i] = it
+		if p.distance_to(target) <= intercept_kill_radius or float(it.age) > 5.0:
+			_interceptors.remove_at(i)
+			intercepted_count += 1
 
-func _hud_panel_style() -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.025, 0.055, 0.06, 0.91)
-	style.border_color = Color(0.24, 0.52, 0.42, 0.9)
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(12)
-	style.content_margin_left = 12
-	style.content_margin_right = 12
-	style.content_margin_top = 12
-	style.content_margin_bottom = 12
-	return style
+func _create_blast(pos: Vector3, radius: float) -> void:
+	_active_blasts.append({"pos":pos,"radius":radius,"time":0.0})
+	_shockwaves.append({"pos":pos,"scale":0.2,"time":0.0})
+	blast_visualized.emit(pos,radius)
+	_camera_shake = 0.8
+	hit_marker_timer = 1.0
+	for b in _buildings:
+		if not b.alive: continue
+		var node: Node3D = b.node
+		if node.global_position.distance_to(pos) <= radius+float(b.size.length())*0.25:
+			b.hp = float(b.hp)-60.0
+			if float(b.hp) <= 0:
+				b.alive = false
+				node.visible = false
+				score += 100
+			else:
+				score += 25
+	_play_synth_tone(55.0,0.5,0.45)
 
-func _hud_button_style(color: Color) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = color
-	style.border_color = Color(0.22, 0.46, 0.39, 0.9)
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(8)
-	style.content_margin_left = 8
-	style.content_margin_right = 8
-	return style
+func _update_blasts(delta: float) -> void:
+	for i in range(_active_blasts.size()-1,-1,-1):
+		var b: Dictionary = _active_blasts[i]
+		b.time = float(b.time)+delta
+		if float(b.time) > 0.8: _active_blasts.remove_at(i)
 
-func _set_status(value: String) -> void:
-	if is_instance_valid(status_label):
-		status_label.text = value
+func _update_shockwaves(delta: float) -> void:
+	for i in range(_shockwaves.size()-1,-1,-1):
+		var s: Dictionary = _shockwaves[i]
+		s.time = float(s.time)+delta
+		s.scale = float(s.scale)+delta*8.0
+		if float(s.time) > 1.0: _shockwaves.remove_at(i)
 
-func _enter_driver() -> void:
-	driving = true
-	operating = false
-	_set_status("DRIVER STATION")
-	_update_seat_ui()
+func _update_debris(delta: float) -> void:
+	for i in range(_debris.size()-1,-1,-1):
+		var d: Dictionary = _debris[i]
+		d.time = float(d.time)+delta
+		if float(d.time) > 3.0: _debris.remove_at(i)
 
-func _enter_operator() -> void:
-	driving = false
-	operating = true
-	throttle = 0
-	steering = 0
-	_set_status("FIRE CONTROL")
-	_update_seat_ui()
+func _update_acoustics() -> void:
+	pass
 
-func _exit_seat() -> void:
-	driving = false
-	operating = false
-	throttle = 0
-	steering = 0
-	_set_status("LAUNCHER SYSTEM")
-	_update_seat_ui()
+func _update_camera(delta: float) -> void:
+	if not is_instance_valid(_camera) or not is_instance_valid(_launcher_root): return
+	var desired: Vector3
+	match cam_mode:
+		CamMode.DRIVER:
+			desired = _launcher_root.global_position+Vector3(0,5,12)
+		CamMode.OPERATOR:
+			desired = _launcher_root.global_position+Vector3(0,10,18)
+		CamMode.MISSILE:
+			if not _active_missiles.is_empty():
+				desired = _active_missiles[0].pos+Vector3(0,5,12)
+			else:
+				desired = _launcher_root.global_position+Vector3(0,6,12)
+	_camera.global_position = _camera.global_position.lerp(desired,clampf(delta*5.0,0,1))
+	var look := locked_target
+	if cam_mode == CamMode.DRIVER: look = _launcher_root.global_position+Vector3(0,1,-20)
+	_camera.look_at(look,Vector3.UP)
+	if _camera_shake > 0:
+		_camera.position += Vector3(randf_range(-_camera_shake,_camera_shake),randf_range(-_camera_shake,_camera_shake),0)
+		_camera_shake = move_toward(_camera_shake,0,delta*1.8)
 
+func _update_target_visuals(delta: float) -> void:
+	if is_instance_valid(_target_marker):
+		_target_marker.global_position = locked_target+Vector3(0,10,0)
+		_target_marker.visible = has_lock
+	if is_instance_valid(_target_ring):
+		_target_ring.global_position = locked_target+Vector3(0,0.15,0)
+		_target_ring.rotate_y(delta*0.5)
+	if hit_marker_timer > 0:
+		hit_marker_timer -= delta
+		_hit_marker.text = "IMPACT"
+	else:
+		_hit_marker.text = ""
 
-func _update_seat_ui() -> void:
-	if is_instance_valid(drive_controls):
-		drive_controls.visible = driving
-	if is_instance_valid(operator_panel):
-		operator_panel.visible = operating
-	if is_instance_valid(tactical_map_panel) and not operating:
-		tactical_map_panel.visible = false
+func _update_ui() -> void:
+	if not is_instance_valid(_status_label): return
+	_status_label.text = "SYSTEM  //  " + Phase.keys()[phase]
+	_telemetry_label.text = "AMMO %d/%d   FUEL %.0f%%   SCORE %d" % [ammo_count,max_ammo,fuel_percent,score]
+	_eta_label.text = "LINK %.0f%%   TARGET %d m   SAM %d" % [signal_quality*100.0,int(_launcher_root.global_position.distance_to(locked_target)),_count_alive_sam()]
+	_deploy_btn.text = "PACK UP" if phase == Phase.READY else "DEPLOY"
+	_fire_btn.disabled = phase != Phase.READY or ammo_count <= 0
 
-func _set_drive(t: float, s: float) -> void:
-	if driving:
-		throttle = t
-		steering = s
+func _cycle_camera() -> void:
+	cam_mode = (cam_mode+1)%3
+	_play_synth_tone(420.0,0.06,0.12)
 
-func _select_sector(index: int) -> void:
-	selected_sector = clampi(index, 0, SECTORS.size() - 1)
-	_set_status("TARGET: " + SECTOR_NAMES[selected_sector])
-	_update_tactical_map()
+func _cycle_warhead() -> void:
+	warhead = Warhead.HE if warhead == Warhead.CLUSTER else Warhead.CLUSTER
+	_warhead_btn.text = "WARHEAD: " + Warhead.keys()[warhead]
 
-func _launch() -> void:
-	if not operating:
-		_set_status("ENTER OPERATOR SEAT")
-		return
-	var missile := MeshInstance3D.new()
-	var mesh := SphereMesh.new()
-	mesh.radius = 0.32
-	mesh.height = 0.64
-	missile.mesh = mesh
-	missile.material_override = _mat(Color(0.25, 0.28, 0.24))
-	missile.global_position = vehicle.global_position + -vehicle.global_basis.z * 3 + Vector3.UP * 3
-	add_child(missile)
-	var target_position: Vector3 = SECTORS[selected_sector]
-	var target_name: String = SECTOR_NAMES[selected_sector]
-	var tween := create_tween()
-	tween.tween_property(missile, "global_position", target_position, 2.2)
-	tween.tween_callback(func(): _impact(target_position))
-	tween.tween_callback(missile.queue_free)
-	_set_status("LAUNCHING " + target_name)
+func _cycle_salvo() -> void:
+	salvo_count = 1 if salvo_count >= 3 else salvo_count+1
+	_salvo_btn.text = "SALVO x%d" % salvo_count
 
-func _impact(at: Vector3) -> void:
-	camera_shake = 0.42
-	var flash := OmniLight3D.new()
-	flash.light_color = Color(1.0, 0.42, 0.12)
-	flash.light_energy = 4.5
-	flash.omni_range = 13.0
-	flash.position = at
-	add_child(flash)
-	var light_tween := create_tween()
-	light_tween.tween_property(flash, "light_energy", 0.0, 0.65)
-	light_tween.tween_callback(flash.queue_free)
-	_spawn_burst(at, 34, Color(1.0, 0.34, 0.06), Color(0.18, 0.16, 0.14), 7.0, 1.1, Vector3(0, 2.2, 0), 2.8)
-	_spawn_burst(at, 48, Color(1.0, 0.88, 0.48), Color(0.8, 0.24, 0.04), 12.0, 0.48, Vector3(0, 1.0, 0), 0.7)
-	_spawn_burst(at, 26, Color(0.20, 0.20, 0.19), Color(0.055, 0.06, 0.06), 3.0, 3.2, Vector3(0, 3.0, 0), 4.5)
-	_add_impact_ring(at, Color(1.0, 0.48, 0.16), 0.45, 8.0, 0.55)
-	_add_impact_ring(at + Vector3(0, 0.08, 0), Color(0.82, 0.72, 0.48), 0.25, 5.2, 0.8)
-	var scorch := MeshInstance3D.new()
-	var scorch_mesh := CylinderMesh.new()
-	scorch_mesh.top_radius = 2.8
-	scorch_mesh.bottom_radius = 3.4
-	scorch_mesh.height = 0.035
-	scorch.mesh = scorch_mesh
-	var scorch_material := StandardMaterial3D.new()
-	scorch_material.albedo_color = Color(0.12, 0.105, 0.085, 0.82)
-	scorch_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	scorch_material.roughness = 1.0
-	scorch.material_override = scorch_material
-	scorch.position = at + Vector3(0, 0.025, 0)
-	add_child(scorch)
+func _rearm_and_rebuild() -> void:
+	ammo_count = max_ammo
+	fuel_percent = 100.0
+	for b in _buildings:
+		b.hp = 100.0
+		b.alive = true
+		(b.node as Node3D).visible = true
+	for s in _sam_sites:
+		s.alive = true
+		(s.node as Node3D).visible = true
+	score = 0
+	intercepted_count = 0
+	_set_phase(Phase.MOVE)
 
-func _add_impact_ring(at: Vector3, tint: Color, initial_scale: float, final_scale: float, duration: float) -> void:
-	var ring := MeshInstance3D.new()
-	var ring_mesh := TorusMesh.new()
-	ring_mesh.inner_radius = 0.82
-	ring_mesh.outer_radius = 1.0
-	ring.mesh = ring_mesh
-	var ring_material := StandardMaterial3D.new()
-	ring_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	ring_material.albedo_color = tint
-	ring_material.emission_enabled = true
-	ring_material.emission = tint
-	ring_material.emission_energy_multiplier = 1.4
-	ring_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	ring.material_override = ring_material
-	ring.position = at + Vector3(0, 0.12, 0)
-	ring.rotation_degrees.x = 90.0
-	ring.scale = Vector3.ONE * initial_scale
-	add_child(ring)
-	var tween := create_tween()
-	tween.set_parallel(true)
-	tween.tween_property(ring, "scale", Vector3.ONE * final_scale, duration)
-	tween.tween_property(ring_material, "albedo_color:a", 0.0, duration)
-	tween.tween_callback(ring.queue_free).set_delay(duration)
+func _count_alive_buildings() -> int:
+	var n := 0
+	for b in _buildings:
+		if b.alive: n += 1
+	return n
 
+func _count_alive_sam() -> int:
+	var n := 0
+	for s in _sam_sites:
+		if s.alive: n += 1
+	return n
 
-func _spawn_burst(at: Vector3, amount: int, start_color: Color, end_color: Color, velocity: float, life: float, gravity: Vector3, size: float) -> void:
-	var particles := GPUParticles3D.new()
-	particles.position = at
-	particles.amount = amount
-	particles.lifetime = life
-	particles.one_shot = true
-	particles.explosiveness = 0.92
-	particles.emitting = true
-	var process := ParticleProcessMaterial.new()
-	process.direction = Vector3(0, 1, 0)
-	process.spread = 180.0
-	process.initial_velocity_min = velocity * 0.55
-	process.initial_velocity_max = velocity
-	process.gravity = gravity
-	process.scale_min = size * 0.45
-	process.scale_max = size
-	var gradient := Gradient.new()
-	gradient.set_color(0, start_color)
-	gradient.add_point(0.28, start_color.lerp(end_color, 0.45))
-	gradient.set_color(1, end_color)
-	var ramp := GradientTexture1D.new()
-	ramp.gradient = gradient
-	process.color_ramp = ramp
-	particles.process_material = process
-	var sphere := SphereMesh.new()
-	sphere.radius = 0.22
-	sphere.height = 0.44
-	var draw_material := StandardMaterial3D.new()
-	draw_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	draw_material.vertex_color_use_as_albedo = true
-	draw_material.albedo_color = Color.WHITE
-	draw_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	sphere.material = draw_material
-	particles.draw_pass_1 = sphere
-	add_child(particles)
-	get_tree().create_timer(life + 0.5).timeout.connect(particles.queue_free)
-
-func _add_box(object_name: String, at: Vector3, size: Vector3, color: Color) -> void:
-	var mesh_instance := MeshInstance3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	mesh_instance.mesh = mesh
-	mesh_instance.material_override = _mat(color)
-	mesh_instance.position = at
-	add_child(mesh_instance)
-
-func _add_vehicle_box(object_name: String, at: Vector3, size: Vector3, color: Color) -> void:
-	var mesh_instance := MeshInstance3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	mesh_instance.mesh = mesh
-	mesh_instance.material_override = _mat(color)
-	mesh_instance.position = at
-	vehicle.add_child(mesh_instance)
-
-func _mat(color: Color) -> StandardMaterial3D:
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.roughness = 0.84
-	material.metallic = 0.08
-	material.detail_enabled = true
-	material.detail_albedo = _get_surface_detail()
-	material.detail_uv1_scale = Vector3(5.0, 5.0, 1.0)
-	material.roughness_texture = _get_surface_detail()
-	return material
-
-func _get_surface_detail() -> Texture2D:
-	if _surface_detail != null:
-		return _surface_detail
-	var noise := FastNoiseLite.new()
-	noise.seed = 61423
-	noise.frequency = 0.09
-	noise.fractal_octaves = 4
-	var image := Image.create(128, 128, false, Image.FORMAT_RGBA8)
-	for y in range(128):
-		for x in range(128):
-			var value := clampf(0.72 + noise.get_noise_2d(float(x), float(y)) * 0.25, 0.0, 1.0)
-			image.set_pixel(x, y, Color(value, value, value, 1.0))
-	_surface_detail = ImageTexture.create_from_image(image)
-	return _surface_detail
+func _play_synth_tone(frequency: float, duration: float, volume: float) -> void:
+	# Audio placeholder: keeps gameplay independent of external audio assets.
+	pass
