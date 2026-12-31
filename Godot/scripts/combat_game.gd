@@ -53,6 +53,7 @@ func _process(delta: float) -> void:
 func _build_world() -> void:
 	_build_procedural_terrain()
 	_build_tree_scatter()
+	_build_environment_details()
 	_build_cloud_layer()
 	_build_water_surface()
 	var floor_body := StaticBody3D.new()
@@ -179,6 +180,19 @@ func _build_tree_scatter() -> void:
 	tree_mat.albedo_color = Color(0.16, 0.23, 0.16)
 	tree_mat.roughness = 1.0
 	tree.material = tree_mat
+	var canopy_mesh := SphereMesh.new()
+	canopy_mesh.radius = 1.0
+	canopy_mesh.height = 2.0
+	var canopy_mat := StandardMaterial3D.new()
+	canopy_mat.albedo_color = Color(0.12, 0.22, 0.13)
+	canopy_mat.roughness = 1.0
+	canopy_mesh.material = canopy_mat
+	var canopy_multi := MultiMesh.new()
+	canopy_multi.transform_format = MultiMesh.TRANSFORM_3D
+	canopy_multi.use_colors = true
+	canopy_multi.mesh = canopy_mesh
+	var canopy_transforms: Array[Transform3D] = []
+	var canopy_colors: Array[Color] = []
 	var multi := MultiMesh.new()
 	multi.transform_format = MultiMesh.TRANSFORM_3D
 	multi.use_colors = true
@@ -202,6 +216,9 @@ func _build_tree_scatter() -> void:
 		var basis := Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(scale, scale, scale))
 		transforms.append(Transform3D(basis, Vector3(x, h + 2.2 * scale, z)))
 		colors.append(Color(0.75 + rng.randf() * 0.3, 0.82 + rng.randf() * 0.2, 0.72 + rng.randf() * 0.25))
+		var crown_basis := Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(1.65 * scale, 1.9 * scale, 1.65 * scale))
+		canopy_transforms.append(Transform3D(crown_basis, Vector3(x, h + 4.1 * scale, z)))
+		canopy_colors.append(Color(0.72 + rng.randf() * 0.35, 0.78 + rng.randf() * 0.3, 0.68 + rng.randf() * 0.3))
 	multi.instance_count = transforms.size()
 	for i in range(transforms.size()):
 		multi.set_instance_transform(i, transforms[i])
@@ -209,6 +226,62 @@ func _build_tree_scatter() -> void:
 	var trees := MultiMeshInstance3D.new()
 	trees.multimesh = multi
 	add_child(trees)
+	canopy_multi.instance_count = canopy_transforms.size()
+	for i in range(canopy_transforms.size()):
+		canopy_multi.set_instance_transform(i, canopy_transforms[i])
+		canopy_multi.set_instance_color(i, canopy_colors[i])
+	var canopy_instances := MultiMeshInstance3D.new()
+	canopy_instances.multimesh = canopy_multi
+	add_child(canopy_instances)
+
+func _build_environment_details() -> void:
+	var road_mat := StandardMaterial3D.new()
+	road_mat.albedo_color = Color(0.12, 0.14, 0.14)
+	road_mat.roughness = 0.96
+	_add_box("Main_Road", Vector3(0, 0.025, -15), Vector3(8.5, 0.05, 94), road_mat.albedo_color)
+	var line_mat := StandardMaterial3D.new()
+	line_mat.albedo_color = Color(0.78, 0.72, 0.52)
+	line_mat.roughness = 0.9
+	for z in range(-58, 30, 12):
+		_add_box("Road_Marking", Vector3(0, 0.06, float(z)), Vector3(0.16, 0.025, 4.5), line_mat.albedo_color)
+	var window_mat := StandardMaterial3D.new()
+	window_mat.albedo_color = Color(0.12, 0.19, 0.21)
+	window_mat.metallic = 0.18
+	window_mat.roughness = 0.28
+	for i in range(8):
+		var p := Vector3(float(i % 4) * 38.0 - 57.0, 4.0, float(i / 4) * 72.0 - 36.0)
+		for side in [-1.0, 1.0]:
+			_add_box("Building_Window", p + Vector3(side * 6.06, 0.8, 0), Vector3(0.08, 1.5, 2.4), window_mat.albedo_color)
+			_add_box("Building_Window", p + Vector3(side * 6.06, -1.1, 0), Vector3(0.08, 1.3, 2.4), window_mat.albedo_color)
+	var rock_mesh := SphereMesh.new()
+	rock_mesh.radius = 1.0
+	rock_mesh.height = 1.5
+	var rock_mat := StandardMaterial3D.new()
+	rock_mat.albedo_color = Color(0.28, 0.29, 0.27)
+	rock_mat.roughness = 1.0
+	rock_mesh.material = rock_mat
+	var rock_multi := MultiMesh.new()
+	rock_multi.transform_format = MultiMesh.TRANSFORM_3D
+	rock_multi.mesh = rock_mesh
+	var rock_transforms: Array[Transform3D] = []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7319
+	var broad := _tree_broad_noise()
+	var detail := _tree_detail_noise()
+	for i in range(150):
+		var x := rng.randf_range(-83.0, 83.0)
+		var z := rng.randf_range(-83.0, 83.0)
+		if Vector2(x, z).length() < 48.0:
+			continue
+		var scale := rng.randf_range(0.35, 1.25)
+		var basis := Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(scale * 1.4, scale, scale))
+		rock_transforms.append(Transform3D(basis, Vector3(x, _terrain_height(x, z, broad, detail) + scale * 0.45, z)))
+	rock_multi.instance_count = rock_transforms.size()
+	for i in range(rock_transforms.size()):
+		rock_multi.set_instance_transform(i, rock_transforms[i])
+	var rocks := MultiMeshInstance3D.new()
+	rocks.multimesh = rock_multi
+	add_child(rocks)
 
 func _tree_broad_noise() -> FastNoiseLite:
 	var n := FastNoiseLite.new()
