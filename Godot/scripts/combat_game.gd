@@ -19,6 +19,9 @@ var status_label: Label
 var _surface_detail: Texture2D
 var camera_shake := 0.0
 var camera_time := 0.0
+var selection_menu: PanelContainer
+var vehicle_choice: OptionButton
+var payload_choice: OptionButton
 
 func _ready() -> void:
 	_build_world()
@@ -516,6 +519,63 @@ void fragment() {
 	_add_button(controls, "LEFT", func(): _set_drive(0, -1))
 	_add_button(controls, "RIGHT", func(): _set_drive(0, 1))
 	_add_button(controls, "STOP", func(): _set_drive(0, 0))
+	_build_selection_menu()
+
+
+func _build_selection_menu() -> void:
+	selection_menu = PanelContainer.new()
+	selection_menu.name = "VehicleSelectionMenu"
+	selection_menu.position = Vector2(300, 145)
+	selection_menu.size = Vector2(650, 420)
+	selection_menu.add_theme_stylebox_override("panel", _hud_panel_style())
+	ui.add_child(selection_menu)
+	var content := VBoxContainer.new()
+	content.add_theme_constant_override("separation", 14)
+	selection_menu.add_child(content)
+	var title := Label.new()
+	title.text = "MOBILE LAUNCHER DEPOT"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 26)
+	title.add_theme_color_override("font_color", Color(0.78, 0.96, 0.84))
+	content.add_child(title)
+	var subtitle := Label.new()
+	subtitle.text = "SELECT VEHICLE AND LOADOUT"
+	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	subtitle.add_theme_font_size_override("font_size", 15)
+	content.add_child(subtitle)
+	var vehicle_label := Label.new()
+	vehicle_label.text = "VEHICLE"
+	content.add_child(vehicle_label)
+	vehicle_choice = OptionButton.new()
+	vehicle_choice.add_item("6x6 ARMORED LAUNCHER")
+	vehicle_choice.add_item("COMMAND SUPPORT TRUCK")
+	vehicle_choice.custom_minimum_size.y = 48
+	content.add_child(vehicle_choice)
+	var payload_label := Label.new()
+	payload_label.text = "LOADOUT"
+	content.add_child(payload_label)
+	payload_choice = OptionButton.new()
+	payload_choice.add_item("STANDARD – 6 TUBES")
+	payload_choice.add_item("HEAVY – 4 TUBES")
+	payload_choice.add_item("RECON – EMPTY RACK")
+	payload_choice.custom_minimum_size.y = 48
+	content.add_child(payload_choice)
+	var deploy := Button.new()
+	deploy.text = "DEPLOY TO TEST RANGE"
+	deploy.custom_minimum_size.y = 58
+	deploy.add_theme_font_size_override("font_size", 19)
+	deploy.pressed.connect(_deploy_selected_loadout)
+	content.add_child(deploy)
+
+func _deploy_selected_loadout() -> void:
+	selection_menu.visible = false
+	var vehicle_name := vehicle_choice.get_item_text(vehicle_choice.selected)
+	var loadout_name := payload_choice.get_item_text(payload_choice.selected)
+	_set_status("READY  |  " + vehicle_name)
+	if payload_choice.selected == 1:
+		_set_status("READY  |  HEAVY LOADOUT")
+	elif payload_choice.selected == 2:
+		_set_status("READY  |  RECON CONFIG")
 
 func _add_button(parent: Control, caption: String, action: Callable) -> void:
 	var button := Button.new()
