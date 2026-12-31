@@ -272,8 +272,8 @@ func _show_hangar() -> void:
 	map_panel.visible = false
 	var cam := Camera3D.new()
 	cam.position = Vector3(0,9,12)
-	cam.look_at(Vector3(0,1,-7))
 	add_child(cam)
+	cam.look_at(Vector3(0,1,-7))
 	camera = cam
 	camera.current = true
 
