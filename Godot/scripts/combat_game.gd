@@ -39,15 +39,14 @@ func _process(delta: float) -> void:
 		speed = move_toward(speed, 0.0, 12.0 * delta)
 	if is_instance_valid(camera):
 		camera_time += delta
-		var offset := Vector3(0, 5.2, 7.5) if operating else Vector3(0, 7.2, 12.5)
+		var offset := Vector3(0, 1.72, -3.05) if driving else (Vector3(0, 5.2, 7.5) if operating else Vector3(0, 7.2, 12.5))
 		var desired := vehicle.global_transform * offset
 		var sway := Vector3(sin(camera_time * 1.7) * 0.035, sin(camera_time * 2.4) * 0.025, 0.0) * clampf(absf(speed) / 8.0, 0.0, 1.0)
 		var shake := Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), 0.0) * camera_shake
-		camera.global_position = camera.global_position.lerp(desired + sway + shake, delta * 4.5)
-		var look_distance := 5.0 if operating else 3.0
-		var look_target := vehicle.global_position + -vehicle.global_basis.z * look_distance
-		camera.look_at(look_target + Vector3(0, sin(camera_time * 0.8) * 0.08, 0))
-		var target_fov := 62.0 + clampf(absf(speed) * 0.65, 0.0, 8.0)
+		camera.global_position = camera.global_position.lerp(desired + sway + shake, delta * (8.0 if driving else 4.5))
+		var look_target := vehicle.global_transform * (Vector3(0, 1.72, -22.0) if driving else Vector3(0, 1.5, -5.0 if operating else -3.0))
+		camera.look_at(look_target + Vector3(0, sin(camera_time * 0.8) * 0.035, 0))
+		var target_fov := (76.0 if driving else 62.0) + clampf(absf(speed) * 0.45, 0.0, 6.0)
 		camera.fov = lerpf(camera.fov, target_fov, delta * 2.5)
 		camera_shake = move_toward(camera_shake, 0.0, delta * 1.8)
 	if driving:
@@ -409,6 +408,9 @@ func _build_vehicle() -> void:
 	_add_vehicle_box("Front_Grille", Vector3(0, 0.55, -4.47), Vector3(1.65, 0.72, 0.12), rubber)
 	_add_vehicle_box("Cabin_Lower", Vector3(0, 1.0, -2.55), Vector3(3.65, 1.25, 2.7), olive)
 	_add_vehicle_box("Cabin_Roof", Vector3(0, 2.05, -2.55), Vector3(3.8, 0.22, 2.85), dark_olive)
+	_add_vehicle_box("Front_Windshield", Vector3(0, 1.67, -3.92), Vector3(3.18, 0.88, 0.08), Color(0.10, 0.17, 0.19))
+	_add_vehicle_box("Dashboard", Vector3(0, 1.12, -3.42), Vector3(3.1, 0.28, 0.72), dark_olive)
+	_add_vehicle_box("Instrument_Panel", Vector3(0, 1.31, -3.48), Vector3(1.25, 0.12, 0.18), Color(0.055, 0.075, 0.07))
 	for side in [-1.0, 1.0]:
 		_add_vehicle_box("Cabin_Window", Vector3(side * 1.84, 1.65, -2.75), Vector3(0.07, 0.72, 1.05), Color(0.12, 0.19, 0.2))
 		_add_vehicle_box("Side_Armor", Vector3(side * 2.48, 0.45, 0.1), Vector3(0.18, 0.65, 5.5), olive)
