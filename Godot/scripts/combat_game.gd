@@ -37,6 +37,8 @@ func _process(delta: float) -> void:
 		var desired := vehicle.global_transform * offset
 		camera.global_position = camera.global_position.lerp(desired, delta * 4.5)
 		camera.look_at(vehicle.global_position + -vehicle.global_basis.z * (5.0 if operating else 3.0))
+		var target_fov := 62.0 + clampf(absf(speed) * 0.65, 0.0, 8.0)
+		camera.fov = lerpf(camera.fov, target_fov, delta * 2.5)
 	if driving:
 		_set_status("DRIVER  |  %d KM/H" % roundi(abs(speed) * 3.6))
 
@@ -83,6 +85,14 @@ func _build_world() -> void:
 	env.ambient_light_energy = 0.8
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 1.05
+	env.glow_enabled = true
+	env.glow_intensity = 0.28
+	env.glow_strength = 0.65
+	env.glow_bloom = 0.08
+	env.adjustment_enabled = true
+	env.adjustment_brightness = 1.02
+	env.adjustment_contrast = 1.08
+	env.adjustment_saturation = 0.92
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.68, 0.72, 0.73)
 	env.fog_density = 0.0018
@@ -288,6 +298,23 @@ func _build_camera() -> void:
 func _build_ui() -> void:
 	ui = CanvasLayer.new()
 	add_child(ui)
+	var cinematic_overlay := ColorRect.new()
+	cinematic_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	cinematic_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var vignette := Shader.new()
+	vignette.code = """
+shader_type canvas_item;
+void fragment() {
+	vec2 centered = UV - vec2(0.5);
+	float edge = smoothstep(0.28, 0.78, length(centered));
+	float vignette = 1.0 - edge * 0.24;
+	COLOR = vec4(vec3(0.0), 1.0 - vignette);
+}
+"""
+	var vignette_material := ShaderMaterial.new()
+	vignette_material.shader = vignette
+	cinematic_overlay.material = vignette_material
+	ui.add_child(cinematic_overlay)
 	var panel := PanelContainer.new()
 	panel.position = Vector2(950, 18)
 	panel.size = Vector2(310, 660)
