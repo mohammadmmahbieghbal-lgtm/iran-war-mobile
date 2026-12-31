@@ -821,6 +821,46 @@ func _impact(at: Vector3) -> void:
 	_spawn_burst(at, 34, Color(1.0, 0.34, 0.06), Color(0.18, 0.16, 0.14), 7.0, 1.1, Vector3(0, 2.2, 0), 2.8)
 	_spawn_burst(at, 48, Color(1.0, 0.88, 0.48), Color(0.8, 0.24, 0.04), 12.0, 0.48, Vector3(0, 1.0, 0), 0.7)
 	_spawn_burst(at, 26, Color(0.20, 0.20, 0.19), Color(0.055, 0.06, 0.06), 3.0, 3.2, Vector3(0, 3.0, 0), 4.5)
+	_add_impact_ring(at, Color(1.0, 0.48, 0.16), 0.45, 8.0, 0.55)
+	_add_impact_ring(at + Vector3(0, 0.08, 0), Color(0.82, 0.72, 0.48), 0.25, 5.2, 0.8)
+	var scorch := MeshInstance3D.new()
+	var scorch_mesh := CylinderMesh.new()
+	scorch_mesh.top_radius = 2.8
+	scorch_mesh.bottom_radius = 3.4
+	scorch_mesh.height = 0.035
+	scorch.mesh = scorch_mesh
+	var scorch_material := StandardMaterial3D.new()
+	scorch_material.albedo_color = Color(0.12, 0.105, 0.085, 0.82)
+	scorch_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	scorch_material.roughness = 1.0
+	scorch.material_override = scorch_material
+	scorch.position = at + Vector3(0, 0.025, 0)
+	add_child(scorch)
+
+func _add_impact_ring(at: Vector3, tint: Color, initial_scale: float, final_scale: float, duration: float) -> void:
+	var ring := MeshInstance3D.new()
+	var ring_mesh := TorusMesh.new()
+	ring_mesh.inner_radius = 0.82
+	ring_mesh.outer_radius = 1.0
+	ring.mesh = ring_mesh
+	var ring_material := StandardMaterial3D.new()
+	ring_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ring_material.albedo_color = tint
+	ring_material.emission_enabled = true
+	ring_material.emission = tint
+	ring_material.emission_energy_multiplier = 1.4
+	ring_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ring.material_override = ring_material
+	ring.position = at + Vector3(0, 0.12, 0)
+	ring.rotation_degrees.x = 90.0
+	ring.scale = Vector3.ONE * initial_scale
+	add_child(ring)
+	var tween := create_tween()
+	tween.set_parallel(true)
+	tween.tween_property(ring, "scale", Vector3.ONE * final_scale, duration)
+	tween.tween_property(ring_material, "albedo_color:a", 0.0, duration)
+	tween.tween_callback(ring.queue_free).set_delay(duration)
+
 
 func _spawn_burst(at: Vector3, amount: int, start_color: Color, end_color: Color, velocity: float, life: float, gravity: Vector3, size: float) -> void:
 	var particles := GPUParticles3D.new()
