@@ -1,5 +1,5 @@
 name: Build Android APK
-run-name: IRAN WAR APK - retry on standard runner
+run-name: IRAN WAR APK - Android export setup fix
 
 on:
   workflow_dispatch:
@@ -45,15 +45,37 @@ jobs:
           godot --version
           echo "Godot project found at $PROJECT_DIR"
 
-      - name: Verify Android export environment
+      - name: Configure Android export tools
         shell: bash
         run: |
           set -euo pipefail
-          command -v godot
-          test -d /root/.config/godot || true
-          find / -type f -name 'android_debug.apk' -o -name 'godot-4.3*android*' 2>/dev/null | head -20 || true
-          echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
-          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-unset}"
+          export JAVA_HOME="$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")"
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/lib/android-sdk}"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          test -x "$JAVA_HOME/bin/java"
+          test -x "$JAVA_HOME/bin/javac"
+          SDKMANAGER="$(find "$ANDROID_HOME" -type f -name sdkmanager -print -quit)"
+          test -n "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-33" "build-tools;33.0.2"
+          mkdir -p "$HOME/.local/share/godot/export_templates" "$HOME/.config/godot"
+          TEMPLATE_SRC="/root/.local/share/godot/export_templates/4.3.stable"
+          TEMPLATE_DST="$HOME/.local/share/godot/export_templates/4.3.stable"
+          test -s "$TEMPLATE_SRC/android_debug.apk"
+          cp -a "$TEMPLATE_SRC" "$TEMPLATE_DST"
+          keytool -genkeypair -noprompt -keystore "$HOME/debug.keystore" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          EOF
+          echo "Android SDK: $ANDROID_HOME"
+          echo "Java SDK: $JAVA_HOME"
+          ls -la "$TEMPLATE_DST"
 
       - name: Import project
         shell: bash
