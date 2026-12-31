@@ -45,11 +45,9 @@ jobs:
           godot --version
           echo "Godot project found at $PROJECT_DIR"
           # Android export requires ETC2/ASTC texture import support.
-          if ! grep -q '^rendering/textures/vram_compression/import_etc2_astc=' "$PROJECT_DIR/project.godot"; then
-            printf '\\nrendering/textures/vram_compression/import_etc2_astc=true\\n' >> "$PROJECT_DIR/project.godot"
-          else
-            sed -i 's/^rendering\\/textures\\/vram_compression\\/import_etc2_astc=.*/rendering\\/textures\\/vram_compression\\/import_etc2_astc=true/' "$PROJECT_DIR/project.godot"
-          fi
+          grep -v -F 'rendering/textures/vram_compression/import_etc2_astc=' "$PROJECT_DIR/project.godot" > "$RUNNER_TEMP/project.godot"
+          printf '\nrendering/textures/vram_compression/import_etc2_astc=true\n' >> "$RUNNER_TEMP/project.godot"
+          cp "$RUNNER_TEMP/project.godot" "$PROJECT_DIR/project.godot"
 
       - name: Configure Android export tools
         shell: bash
