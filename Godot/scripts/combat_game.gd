@@ -373,14 +373,54 @@ func _launch() -> void:
 
 func _impact(at: Vector3) -> void:
 	var flash := OmniLight3D.new()
-	flash.light_color = Color(1.0, 0.48, 0.16)
-	flash.light_energy = 3.0
-	flash.omni_range = 9.0
+	flash.light_color = Color(1.0, 0.42, 0.12)
+	flash.light_energy = 4.5
+	flash.omni_range = 13.0
 	flash.position = at
 	add_child(flash)
-	var tween := create_tween()
-	tween.tween_property(flash, "light_energy", 0.0, 0.45)
-	tween.tween_callback(flash.queue_free)
+	var light_tween := create_tween()
+	light_tween.tween_property(flash, "light_energy", 0.0, 0.65)
+	light_tween.tween_callback(flash.queue_free)
+	_spawn_burst(at, 34, Color(1.0, 0.34, 0.06), Color(0.18, 0.16, 0.14), 7.0, 1.1, Vector3(0, 2.2, 0), 2.8)
+	_spawn_burst(at, 48, Color(1.0, 0.88, 0.48), Color(0.8, 0.24, 0.04), 12.0, 0.48, Vector3(0, 1.0, 0), 0.7)
+	_spawn_burst(at, 26, Color(0.20, 0.20, 0.19), Color(0.055, 0.06, 0.06), 3.0, 3.2, Vector3(0, 3.0, 0), 4.5)
+
+func _spawn_burst(at: Vector3, amount: int, start_color: Color, end_color: Color, velocity: float, life: float, gravity: Vector3, size: float) -> void:
+	var particles := GPUParticles3D.new()
+	particles.position = at
+	particles.amount = amount
+	particles.lifetime = life
+	particles.one_shot = true
+	particles.explosiveness = 0.92
+	particles.emitting = true
+	var process := ParticleProcessMaterial.new()
+	process.direction = Vector3(0, 1, 0)
+	process.spread = 180.0
+	process.initial_velocity_min = velocity * 0.55
+	process.initial_velocity_max = velocity
+	process.gravity = gravity
+	process.scale_min = size * 0.45
+	process.scale_max = size
+	var gradient := Gradient.new()
+	gradient.set_color(0, start_color)
+	gradient.add_point(0.28, start_color.lerp(end_color, 0.45))
+	gradient.set_color(1, end_color)
+	var ramp := GradientTexture1D.new()
+	ramp.gradient = gradient
+	process.color_ramp = ramp
+	particles.process_material = process
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.22
+	sphere.height = 0.44
+	var draw_material := StandardMaterial3D.new()
+	draw_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	draw_material.vertex_color_use_as_albedo = true
+	draw_material.albedo_color = Color.WHITE
+	draw_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sphere.material = draw_material
+	particles.draw_pass_1 = sphere
+	add_child(particles)
+	get_tree().create_timer(life + 0.5).timeout.connect(particles.queue_free)
 
 func _add_box(object_name: String, at: Vector3, size: Vector3, color: Color) -> void:
 	var mesh_instance := MeshInstance3D.new()
