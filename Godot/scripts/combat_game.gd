@@ -42,18 +42,21 @@ func _process(delta: float) -> void:
 		vehicle.global_position += -vehicle.global_basis.z * speed * delta
 	else:
 		speed = move_toward(speed, 0.0, 12.0 * delta)
-	if is_instance_valid(camera):
+	if is_instance_valid(camera) and is_instance_valid(vehicle):
 		camera_time += delta
+		var vehicle_transform := vehicle.global_transform
 		var offset := Vector3(0, 1.72, -3.05) if driving else (Vector3(0, 5.2, 7.5) if operating else Vector3(0, 7.2, 12.5))
-		var desired := vehicle.global_transform * offset
+		var desired := vehicle_transform * offset
 		var sway := Vector3(sin(camera_time * 1.7) * 0.035, sin(camera_time * 2.4) * 0.025, 0.0) * clampf(absf(speed) / 8.0, 0.0, 1.0)
-		var shake := Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), 0.0) * camera_shake
+		var shake := Vector3.ZERO
+		if camera_shake > 0.001:
+			shake = Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), 0.0) * camera_shake
+			camera_shake = move_toward(camera_shake, 0.0, delta * 1.8)
 		camera.global_position = camera.global_position.lerp(desired + sway + shake, delta * (8.0 if driving else 4.5))
-		var look_target := vehicle.global_transform * (Vector3(0, 1.72, -22.0) if driving else Vector3(0, 1.5, -5.0 if operating else -3.0))
+		var look_target := vehicle_transform * (Vector3(0, 1.72, -22.0) if driving else Vector3(0, 1.5, -5.0 if operating else -3.0))
 		camera.look_at(look_target + Vector3(0, sin(camera_time * 0.8) * 0.035, 0))
 		var target_fov := (76.0 if driving else 62.0) + clampf(absf(speed) * 0.45, 0.0, 6.0)
 		camera.fov = lerpf(camera.fov, target_fov, delta * 2.5)
-		camera_shake = move_toward(camera_shake, 0.0, delta * 1.8)
 	if driving:
 		_set_status("DRIVER  |  %d KM/H" % roundi(abs(speed) * 3.6))
 
