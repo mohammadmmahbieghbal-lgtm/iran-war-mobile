@@ -75,7 +75,7 @@ namespace IranWar
             var rb = missile.AddComponent<Rigidbody>();
             rb.useGravity = false;
             rb.velocity = direction * 32f;
-            Destroy(missile, 5f);
+            missile.AddComponent<GameMissile>();
         }
 
         private void OnGUI()
