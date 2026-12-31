@@ -497,8 +497,11 @@ void fragment() {
 	cinematic_overlay.material = vignette_material
 	ui.add_child(cinematic_overlay)
 	var panel := PanelContainer.new()
-	panel.position = Vector2(950, 18)
-	panel.size = Vector2(310, 660)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	panel.offset_left = -322
+	panel.offset_top = 18
+	panel.offset_right = -18
+	panel.offset_bottom = 270
 	panel.add_theme_stylebox_override("panel", _hud_panel_style())
 	ui.add_child(panel)
 	var layout := VBoxContainer.new()
@@ -514,7 +517,11 @@ void fragment() {
 	_add_button(layout, "OPERATOR SEAT", _enter_operator)
 	_add_button(layout, "EXIT SEAT", _exit_seat)
 	drive_controls = HBoxContainer.new()
-	drive_controls.position = Vector2(18, 610)
+	drive_controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	drive_controls.offset_left = 18
+	drive_controls.offset_top = -142
+	drive_controls.offset_right = 470
+	drive_controls.offset_bottom = -18
 	drive_controls.add_theme_constant_override("separation", 10)
 	ui.add_child(drive_controls)
 	_add_button(drive_controls, "REV", func(): _set_drive(-1, 0))
@@ -523,8 +530,11 @@ void fragment() {
 	_add_button(drive_controls, "RIGHT", func(): _set_drive(0, 1))
 	_add_button(drive_controls, "STOP", func(): _set_drive(0, 0))
 	operator_panel = PanelContainer.new()
-	operator_panel.position = Vector2(950, 18)
-	operator_panel.size = Vector2(310, 660)
+	operator_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	operator_panel.offset_left = -322
+	operator_panel.offset_top = 18
+	operator_panel.offset_right = -18
+	operator_panel.offset_bottom = 520
 	operator_panel.add_theme_stylebox_override("panel", _hud_panel_style())
 	ui.add_child(operator_panel)
 	var operator_layout := VBoxContainer.new()
@@ -554,8 +564,11 @@ void fragment() {
 func _build_tactical_map() -> void:
 	tactical_map_panel = PanelContainer.new()
 	tactical_map_panel.name = "TacticalMap"
-	tactical_map_panel.position = Vector2(250, 85)
-	tactical_map_panel.size = Vector2(700, 550)
+	tactical_map_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	tactical_map_panel.offset_left = -350
+	tactical_map_panel.offset_top = -275
+	tactical_map_panel.offset_right = 350
+	tactical_map_panel.offset_bottom = 275
 	tactical_map_panel.add_theme_stylebox_override("panel", _hud_panel_style())
 	ui.add_child(tactical_map_panel)
 	var layout := VBoxContainer.new()
@@ -595,7 +608,7 @@ func _build_tactical_map() -> void:
 
 func _add_map_sector(parent: GridContainer, index: int) -> void:
 	var button := Button.new()
-	button.text = SECTOR_NAMES[index] + "\\n" + ("CURRENT TARGET" if index == selected_sector else "SELECT SECTOR")
+	button.text = SECTOR_NAMES[index] + "\n" + ("CURRENT TARGET" if index == selected_sector else "SELECT SECTOR")
 	button.custom_minimum_size = Vector2(170, 105)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -618,8 +631,11 @@ func _update_tactical_map() -> void:
 func _build_selection_menu() -> void:
 	selection_menu = PanelContainer.new()
 	selection_menu.name = "VehicleSelectionMenu"
-	selection_menu.position = Vector2(300, 145)
-	selection_menu.size = Vector2(650, 420)
+	selection_menu.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	selection_menu.offset_left = -325
+	selection_menu.offset_top = -210
+	selection_menu.offset_right = 325
+	selection_menu.offset_bottom = 210
 	selection_menu.add_theme_stylebox_override("panel", _hud_panel_style())
 	ui.add_child(selection_menu)
 	var content := VBoxContainer.new()
@@ -673,7 +689,8 @@ func _deploy_selected_loadout() -> void:
 func _add_button(parent: Control, caption: String, action: Callable) -> void:
 	var button := Button.new()
 	button.text = caption
-	button.custom_minimum_size = Vector2(110, 64)
+	button.custom_minimum_size = Vector2(88, 56)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.add_theme_font_size_override("font_size", 17)
 	button.add_theme_color_override("font_color", Color(0.88, 0.95, 0.91))
 	button.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0))
