@@ -8,6 +8,7 @@ namespace IranWar
         {
             Application.targetFrameRate = 60;
             QualitySettings.vSyncCount = 0;
+            new GameObject("Mission_Manager").AddComponent<MissionManager>();
             BuildIsland();
             BuildPracticeRange();
             BuildDrone();
@@ -41,6 +42,7 @@ namespace IranWar
                 target.transform.localScale = new Vector3(2f, 2f, 2f);
                 target.GetComponent<Renderer>().material = MakeMaterial(new Color(0.72f, 0.32f, 0.16f));
                 target.AddComponent<PracticeTarget>();
+                if (MissionManager.Instance != null) MissionManager.Instance.RegisterTarget();
             }
 
             var baseMarker = GameObject.CreatePrimitive(PrimitiveType.Cube);
