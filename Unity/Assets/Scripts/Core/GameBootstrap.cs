@@ -9,6 +9,7 @@ namespace IranWar
             Application.targetFrameRate = 60;
             QualitySettings.vSyncCount = 0;
             BuildIsland();
+            BuildPracticeRange();
             BuildDrone();
             BuildLighting();
         }
@@ -28,6 +29,25 @@ namespace IranWar
                 building.transform.localScale = new Vector3(Random.Range(5, 10), Random.Range(4, 10), Random.Range(5, 10));
                 building.GetComponent<Renderer>().material = MakeMaterial(new Color(0.38f, 0.39f, 0.35f));
             }
+        }
+
+        private void BuildPracticeRange()
+        {
+            for (int i = 0; i < 5; i++)
+            {
+                var target = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                target.name = "Practice_Target_" + (i + 1);
+                target.transform.position = new Vector3(-24f + i * 12f, 2f, 42f);
+                target.transform.localScale = new Vector3(2f, 2f, 2f);
+                target.GetComponent<Renderer>().material = MakeMaterial(new Color(0.72f, 0.32f, 0.16f));
+                target.AddComponent<PracticeTarget>();
+            }
+
+            var baseMarker = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            baseMarker.name = "Drone_Base";
+            baseMarker.transform.position = new Vector3(0f, 1f, -42f);
+            baseMarker.transform.localScale = new Vector3(18f, 2f, 12f);
+            baseMarker.GetComponent<Renderer>().material = MakeMaterial(new Color(0.25f, 0.35f, 0.42f));
         }
 
         private void BuildDrone()
