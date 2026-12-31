@@ -1,5 +1,5 @@
 name: Build Android APK
-run-name: IRAN WAR APK - Android export setup fix
+run-name: IRAN WAR APK - Android 14 export
 
 on:
   workflow_dispatch:
@@ -22,7 +22,7 @@ concurrency:
 jobs:
   android:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     container:
       image: barichello/godot-ci:4.3
     steps:
@@ -44,12 +44,26 @@ jobs:
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           godot --version
           echo "Godot project found at $PROJECT_DIR"
-          # Android export requires ETC2/ASTC texture import support.
-          grep -v -F 'rendering/textures/vram_compression/import_etc2_astc=' "$PROJECT_DIR/project.godot" > "$RUNNER_TEMP/project.godot"
-          printf '\nrendering/textures/vram_compression/import_etc2_astc=true\n' >> "$RUNNER_TEMP/project.godot"
-          cp "$RUNNER_TEMP/project.godot" "$PROJECT_DIR/project.godot"
+          # Godot 4.3 requires ETC2/ASTC import for Android export.
+          # The setting must be placed inside the [rendering] section.
+          python3 - "$PROJECT_DIR/project.godot" <<'PY'
+          import pathlib, re, sys
+          path = pathlib.Path(sys.argv[1])
+          data = path.read_text()
+          data = re.sub(r'(?m)^textures/vram_compression/import_etc2_astc=.*\n?', '', data)
+          data = re.sub(r'(?m)^rendering/textures/vram_compression/import_etc2_astc=.*\n?', '', data)
+          setting = "textures/vram_compression/import_etc2_astc=true"
+          match = re.search(r'(?m)^\[rendering\]\s*$', data)
+          if match:
+              pos = match.end()
+              data = data[:pos] + "\n" + setting + data[pos:]
+          else:
+              data += "\n[rendering]\n" + setting + "\n"
+          path.write_text(data)
+          PY
+          grep -A2 '^\[rendering\]' "$PROJECT_DIR/project.godot"
 
-      - name: Configure Android export tools
+      - name: Configure Android 14 export tools
         shell: bash
         run: |
           set -euo pipefail
@@ -72,6 +86,7 @@ jobs:
           TEMPLATE_SRC="/root/.local/share/godot/export_templates/4.3.stable"
           TEMPLATE_DST="$HOME/.local/share/godot/export_templates/4.3.stable"
           test -s "$TEMPLATE_SRC/android_debug.apk"
+          test -s "$TEMPLATE_SRC/android_source.zip"
           cp -a "$TEMPLATE_SRC" "$TEMPLATE_DST"
           keytool -genkeypair -noprompt -keystore "$HOME/debug.keystore" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
@@ -85,7 +100,7 @@ jobs:
           EOF
           echo "Android SDK: $ANDROID_HOME"
           echo "Java SDK: $JAVA_HOME"
-          ls -la "$TEMPLATE_DST"
+          ls -lh "$TEMPLATE_DST/android_debug.apk" "$TEMPLATE_DST/android_source.zip"
 
       - name: Import project
         shell: bash
@@ -93,7 +108,7 @@ jobs:
           set -euo pipefail
           godot --headless --path "$PROJECT_DIR" --editor --quit
 
-      - name: Export Android APK
+      - name: Export Android 14 APK
         shell: bash
         run: |
           set -euo pipefail
@@ -109,11 +124,12 @@ jobs:
           set -euo pipefail
           test -s build/IRAN_WAR.apk
           file build/IRAN_WAR.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose build/IRAN_WAR.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: IRAN-WAR-Android-APK
+          name: IRAN-WAR-Android-14-APK
           path: build/IRAN_WAR.apk
           if-no-files-found: error
           retention-days: 14
