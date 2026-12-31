@@ -274,7 +274,7 @@ func _setup_terrain_and_destructible_bases() -> void:
 	for center in centers:
 		for j in range(4):
 			var sz := Vector3(randf_range(12,22),randf_range(8,18),randf_range(12,22))
-			var pos := center+Vector3(randf_range(-28,28),0,randf_range(-28,28))
+			var pos: Vector3 = center+Vector3(randf_range(-28,28),0,randf_range(-28,28))
 			var b := MeshInstance3D.new()
 			var bm := BoxMesh.new()
 			bm.size = sz
@@ -417,16 +417,22 @@ func _make_button(parent: Control, value: String, pos: Vector2, sz: Vector2, anc
 	parent.add_child(b)
 	return b
 
+func _input(event: InputEvent) -> void:
+	if not (event is InputEventKey): return
+	var key_event := event as InputEventKey
+	if not key_event.pressed or key_event.echo: return
+	match key_event.keycode:
+		KEY_SPACE: queue_command("deploy")
+		KEY_ENTER, KEY_KP_ENTER: queue_command("fire")
+		KEY_C: _cycle_camera()
+		KEY_T: _cycle_warhead()
+
 func _handle_keyboard_input() -> void:
 	_drive_input = Vector2.ZERO
 	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP): _drive_input.y -= 1
 	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN): _drive_input.y += 1
 	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT): _drive_input.x -= 1
 	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): _drive_input.x += 1
-	if Input.is_key_just_pressed(KEY_SPACE): queue_command("deploy")
-	if Input.is_key_just_pressed(KEY_ENTER): queue_command("fire")
-	if Input.is_key_just_pressed(KEY_C): _cycle_camera()
-	if Input.is_key_just_pressed(KEY_T): _cycle_warhead()
 
 func _update_launcher_movement(delta: float) -> void:
 	if not is_instance_valid(_launcher_root): return
