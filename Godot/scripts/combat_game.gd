@@ -22,6 +22,8 @@ var camera_time := 0.0
 var selection_menu: PanelContainer
 var vehicle_choice: OptionButton
 var payload_choice: OptionButton
+var drive_controls: HBoxContainer
+var operator_panel: PanelContainer
 
 func _ready() -> void:
 	_build_world()
@@ -29,6 +31,7 @@ func _ready() -> void:
 	_build_camera()
 	_build_ui()
 	_set_status("LAUNCHER SYSTEM")
+	_update_seat_ui()
 
 func _process(delta: float) -> void:
 	if driving:
@@ -508,19 +511,38 @@ void fragment() {
 	_add_button(layout, "DRIVER SEAT", _enter_driver)
 	_add_button(layout, "OPERATOR SEAT", _enter_operator)
 	_add_button(layout, "EXIT SEAT", _exit_seat)
-	for i in range(SECTOR_NAMES.size()):
-		var index := i
-		_add_button(layout, SECTOR_NAMES[i], func(): _select_sector(index))
-	_add_button(layout, "LAUNCH", _launch)
-	var controls := HBoxContainer.new()
-	controls.position = Vector2(18, 610)
-	controls.add_theme_constant_override("separation", 10)
-	ui.add_child(controls)
-	_add_button(controls, "REV", func(): _set_drive(-1, 0))
-	_add_button(controls, "FWD", func(): _set_drive(1, 0))
+	drive_controls = HBoxContainer.new()
+	drive_controls.position = Vector2(18, 610)
+	drive_controls.add_theme_constant_override("separation", 10)
+	ui.add_child(drive_controls)
+	_add_button(drive_controls, "REV", func(): _set_drive(-1, 0))
+	_add_button(drive_controls, "FWD", func(): _set_drive(1, 0))
 	_add_button(controls, "LEFT", func(): _set_drive(0, -1))
 	_add_button(controls, "RIGHT", func(): _set_drive(0, 1))
 	_add_button(controls, "STOP", func(): _set_drive(0, 0))
+	operator_panel = PanelContainer.new()
+	operator_panel.position = Vector2(950, 18)
+	operator_panel.size = Vector2(310, 660)
+	operator_panel.add_theme_stylebox_override("panel", _hud_panel_style())
+	ui.add_child(operator_panel)
+	var operator_layout := VBoxContainer.new()
+	operator_panel.add_child(operator_layout)
+	var operator_title := Label.new()
+	operator_title.text = "OPERATOR CONSOLE"
+	operator_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	operator_title.add_theme_font_size_override("font_size", 20)
+	operator_title.add_theme_color_override("font_color", Color(0.78, 0.96, 0.84))
+	operator_layout.add_child(operator_title)
+	var target_hint := Label.new()
+	target_hint.text = "SELECT MAP SECTOR"
+	target_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	operator_layout.add_child(target_hint)
+	for i in range(SECTOR_NAMES.size()):
+		var index := i
+		_add_button(operator_layout, SECTOR_NAMES[i], func(): _select_sector(index))
+	_add_button(operator_layout, "CONFIRM ACTION", _launch)
+	operator_panel.visible = false
+	drive_controls.visible = false
 	_build_selection_menu()
 
 
@@ -623,6 +645,7 @@ func _enter_driver() -> void:
 	driving = true
 	operating = false
 	_set_status("DRIVER STATION")
+	_update_seat_ui()
 
 func _enter_operator() -> void:
 	driving = false
@@ -630,6 +653,7 @@ func _enter_operator() -> void:
 	throttle = 0
 	steering = 0
 	_set_status("FIRE CONTROL")
+	_update_seat_ui()
 
 func _exit_seat() -> void:
 	driving = false
@@ -637,6 +661,13 @@ func _exit_seat() -> void:
 	throttle = 0
 	steering = 0
 	_set_status("LAUNCHER SYSTEM")
+
+
+func _update_seat_ui() -> void:
+	if is_instance_valid(drive_controls):
+		drive_controls.visible = driving
+	if is_instance_valid(operator_panel):
+		operator_panel.visible = operating
 
 func _set_drive(t: float, s: float) -> void:
 	if driving:
