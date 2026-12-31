@@ -772,6 +772,7 @@ func _exit_seat() -> void:
 	throttle = 0
 	steering = 0
 	_set_status("LAUNCHER SYSTEM")
+	_update_seat_ui()
 
 
 func _update_seat_ui() -> void:
@@ -804,11 +805,13 @@ func _launch() -> void:
 	missile.material_override = _mat(Color(0.25, 0.28, 0.24))
 	missile.global_position = vehicle.global_position + -vehicle.global_basis.z * 3 + Vector3.UP * 3
 	add_child(missile)
+	var target_position: Vector3 = SECTORS[selected_sector]
+	var target_name: String = SECTOR_NAMES[selected_sector]
 	var tween := create_tween()
-	tween.tween_property(missile, "global_position", SECTORS[selected_sector], 2.2)
-	tween.tween_callback(func(): _impact(SECTORS[selected_sector]))
+	tween.tween_property(missile, "global_position", target_position, 2.2)
+	tween.tween_callback(func(): _impact(target_position))
 	tween.tween_callback(missile.queue_free)
-	_set_status("LAUNCHING " + SECTOR_NAMES[selected_sector])
+	_set_status("LAUNCHING " + target_name)
 
 func _impact(at: Vector3) -> void:
 	camera_shake = 0.42
