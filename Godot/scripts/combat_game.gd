@@ -138,8 +138,8 @@ func _build_procedural_terrain() -> void:
 				var ground_color := Color(0.25, 0.29, 0.23).lerp(Color(0.39, 0.37, 0.30), shade)
 				if slope > 0.22:
 					ground_color = ground_color.lerp(Color(0.34, 0.33, 0.30), clampf(slope * 1.8, 0.0, 0.8))
-			st.set_color(ground_color)
-			st.add_vertex(point)
+				st.set_color(ground_color)
+				st.add_vertex(point)
 	st.generate_normals()
 	var terrain := MeshInstance3D.new()
 	terrain.mesh = st.commit()
@@ -236,7 +236,7 @@ func _build_water_surface() -> void:
 	var shader := Shader.new()
 	shader.code = """
 shader_type spatial;
-render_mode blend_mix, depth_draw_opaque, cull_back;
+render_mode blend_mix, depth_draw_never, cull_back;
 uniform vec4 deep_color : source_color = vec4(0.025, 0.13, 0.17, 1.0);
 uniform vec4 shallow_color : source_color = vec4(0.12, 0.34, 0.37, 1.0);
 uniform float wave_height = 0.11;
